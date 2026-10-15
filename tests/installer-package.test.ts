@@ -20,11 +20,7 @@ test('the published tarball runs through npx from an empty directory without wor
     return result.stdout;
   }
   try {
-    run(
-      resolve('.toolchain/bin/pnpm'),
-      ['pack', '--out', tarball],
-      resolve('packages/create-starter'),
-    );
+    run('pnpm', ['pack', '--out', tarball], resolve('packages/create-starter'));
     const files = run('tar', ['-tzf', tarball], temporary).trim().split('\n').sort();
     expect(files).toEqual([
       'package/README.md',
@@ -44,7 +40,7 @@ test('the published tarball runs through npx from an empty directory without wor
       JSON.stringify({
         name: 'fixture',
         packageManager: 'pnpm@12.8.2',
-        devEngines: { runtime: { name: 'node', version: '24.21.0', onFail: 'download' } },
+        engines: { node: process.versions.node, pnpm: '12.8.2' },
       }),
     );
     writeFileSync(join(source, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
@@ -79,7 +75,7 @@ test('the published tarball runs through npx from an empty directory without wor
       ],
       consumer,
     );
-    expect(output).toContain('Template requires Node.js 24.21.0, pnpm 12.8.2');
+    expect(output).toContain(`Template requires Node.js ${process.versions.node}, pnpm 12.8.2`);
     expect(JSON.parse(readFileSync(join(consumer, 'my-project/package.json'), 'utf8')).name).toBe(
       'my-project',
     );

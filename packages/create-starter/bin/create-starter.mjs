@@ -8,7 +8,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,8 +17,9 @@ import { parseArgs } from 'node:util';
 const help = `Usage: create-sid-starter <directory> [options]
 
 Create a project from the latest SidStraw/mono-starter default branch.
-Requires Node.js 20+ to start, npm and Git. Supports macOS and Linux.
-Project Node/pnpm versions come from the template and are installed locally.
+Requires Node.js 20+ to start, active pnpm and Git. Supports macOS and Linux.
+Activate template-required Node/pnpm versions with your existing version manager.
+This installer does not install tools, switch versions or override PATH.
 
   --repo <repository>  Use another Git URL or local Git repository
   --ref <branch/tag>   Select a branch or tag instead of the default branch
@@ -31,50 +31,93 @@ Dependencies use the template lockfile; latest refers to the template commit.
 Existing destinations are never overwritten. No Git commit or remote write.
 `;
 
-/** @param {string} command @param {string} [cwd] */
-function version(command, cwd = tmpdir()) {
-  const result = spawnSync(command, ['--version'], {
-    cwd,
-    env: { ...process.env, COREPACK_ENABLE_NETWORK: '0' },
-    encoding: 'utf8',
-    timeout: 10_000,
-  });
-  if (result.error || result.status !== 0) return null;
-  return result.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+// These settings apply only to children, and never alter the user's PATH or config.
+/** @param {boolean} [probe] */
+function childEnvironment(probe = false) {
+  const overrides = {
+    COREPACK_ENABLE_NETWORK: '0',
+    COREPACK_ENABLE_PROJECT_SPEC: '0',
+    COREPACK_ENABLE_AUTO_PIN: '0',
+    npm_config_manage_package_manager_versions: 'false',
+    npm_config_package_manager_strict_version: probe ? 'false' : 'true',
+    pnpm_config_pm_on_fail: probe ? 'ignore' : 'error',
+    pnpm_config_runtime_on_fail: 'error',
+  };
+  const env = { ...process.env };
+  const keys = new Set(Object.keys(overrides).map((key) => key.toLowerCase()));
+  for (const key of Object.keys(env)) if (keys.has(key.toLowerCase())) delete env[key];
+  return { ...env, ...overrides };
 }
 
-/** @param {boolean} skipInstall */
-function checkEnvironment(skipInstall) {
-  console.log(`Environment: ${process.platform}/${process.arch}, Node.js ${process.versions.node}`);
-  const problems = [];
-  if (Number(process.versions.node.split('.')[0]) < 20) {
-    problems.push(
-      'Node.js 20+ is required to start. Install Node.js LTS: https://nodejs.org/en/download',
-    );
+/** @param {string} command @param {string} cwd */
+function toolPath(command, cwd) {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = resolve(cwd, directory, command);
+    try {
+      if (!lstatSync(candidate).isDirectory()) return candidate;
+    } catch {
+      /* Try the next PATH entry. */
+    }
   }
-  if (!['darwin', 'linux'].includes(process.platform) || !['arm64', 'x64'].includes(process.arch)) {
-    problems.push('Supported platforms: macOS/Linux on arm64 or x64.');
-  }
-  const git = version('git');
-  console.log(`Git: ${git ?? 'MISSING or unusable'}`);
-  if (!git)
-    problems.push('Install Git and make git available on PATH: https://git-scm.com/downloads');
-  const npm = version('npm');
-  console.log(`npm: ${npm ?? 'MISSING or unusable'}`);
-  if (!npm && !skipInstall)
-    problems.push(
-      'npm is required to install the local toolchain. Reinstall Node.js LTS with npm: https://nodejs.org/en/download',
-    );
-  const pnpm = version('pnpm');
+  return null;
+}
+
+/** @param {string} name @param {string} cwd */
+function inspectTool(name, cwd) {
+  const path = toolPath(name, cwd);
+  if (!path) return { name, path: null, version: null, issue: 'not found on PATH' };
+  const result = spawnSync(path, ['--version'], {
+    cwd,
+    env: childEnvironment(true),
+    encoding: 'utf8',
+    timeout: 5000,
+    shell: false,
+  });
+  const code = result.error && 'code' in result.error ? result.error.code : null;
+  const errno = result.error && 'errno' in result.error ? result.error.errno : null;
+  let issue = null;
+  if (code === 'ENOEXEC' || errno === -8)
+    issue = 'cannot execute (ENOEXEC/-8); activate a valid executable for this platform';
+  else if (code === 'EACCES')
+    issue = 'permission denied (EACCES); check the executable permissions';
+  else if (code === 'ETIMEDOUT')
+    issue = 'version check timed out; activate your version manager in this terminal';
+  else if (code === 'ENOENT')
+    issue = 'executable or its interpreter is missing (ENOENT); activate your version manager';
+  else if (result.error || result.status !== 0)
+    issue = `version check failed (exit ${result.status ?? 'unknown'}); automatic downloads are disabled; activate your version manager`;
+  const version = !issue
+    ? (result.stdout.match(/(?:^|\s)v?(\d+\.\d+\.\d+)(?:\s|$)/)?.[1] ?? null)
+    : null;
+  if (!issue && !version) issue = 'version output was not recognized';
+  return { name, path, version, issue };
+}
+
+/** @param {string} cwd */
+function checkEnvironment(cwd) {
   console.log(
-    `Host pnpm: ${pnpm ?? 'not installed'} (optional; a pinned project-local copy will be installed)`,
+    `Environment: ${process.platform}/${process.arch}, installer Node.js ${process.versions.node}`,
   );
-  if (skipInstall) console.log('File generation only: local toolchain installation is skipped.');
+  const tools = {
+    node: inspectTool('node', cwd),
+    pnpm: inspectTool('pnpm', cwd),
+    git: inspectTool('git', cwd),
+  };
+  const npm = inspectTool('npm', cwd);
+  const problems = [];
+  if (!['darwin', 'linux'].includes(process.platform) || !['arm64', 'x64'].includes(process.arch))
+    problems.push('Supported platforms: macOS/Linux on arm64 or x64.');
+  for (const tool of Object.values(tools)) {
+    console.log(`${tool.name}: ${tool.version ?? tool.issue} (${tool.path ?? 'no executable'})`);
+    if (tool.issue)
+      problems.push(`${tool.name}: ${tool.issue}. Path: ${tool.path ?? '(not found)'}`);
+  }
+  console.log(`npm: ${npm.version ?? npm.issue} (optional; needed only to launch through npx)`);
   if (problems.length)
     throw new Error(
-      `Environment check failed:\n${problems.map((problem) => `- ${problem}`).join('\n')}`,
+      `Environment check failed:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nActivate the required tools using your existing version manager and rerun. No tools were installed or switched.`,
     );
-  return { pnpm };
+  return tools;
 }
 
 /** @param {unknown} manifest */
@@ -85,53 +128,66 @@ function templateVersions(manifest) {
     !('packageManager' in manifest) ||
     typeof manifest.packageManager !== 'string' ||
     !/^pnpm@\d+\.\d+\.\d+$/.test(manifest.packageManager)
-  ) {
+  )
+    throw new Error('Template must specify an exact pnpm packageManager version.');
+  const engines = 'engines' in manifest ? manifest.engines : null;
+  if (
+    !engines ||
+    typeof engines !== 'object' ||
+    !('node' in engines) ||
+    typeof engines.node !== 'string' ||
+    !/^\d+\.\d+\.\d+$/.test(engines.node)
+  )
     throw new Error(
-      'Template must specify an exact pnpm packageManager version, such as pnpm@12.8.2.',
+      'Template must declare an exact engines.node requirement. Update legacy templates that download a runtime automatically.',
     );
-  }
-  const runtime =
+  const pnpm = manifest.packageManager.slice('pnpm@'.length);
+  if ('pnpm' in engines && engines.pnpm !== pnpm)
+    throw new Error('Template engines.pnpm must match packageManager.');
+  if (
     'devEngines' in manifest &&
     manifest.devEngines &&
     typeof manifest.devEngines === 'object' &&
     'runtime' in manifest.devEngines
-      ? manifest.devEngines.runtime
-      : null;
-  if (
-    !runtime ||
-    typeof runtime !== 'object' ||
-    !('name' in runtime) ||
-    runtime.name !== 'node' ||
-    !('version' in runtime) ||
-    typeof runtime.version !== 'string' ||
-    !/^\d+\.\d+\.\d+$/.test(runtime.version) ||
-    !('onFail' in runtime) ||
-    runtime.onFail !== 'download'
-  ) {
+  )
     throw new Error(
-      'Template must specify devEngines.runtime with name=node, an exact version, and onFail=download.',
+      'Template devEngines.runtime is not supported: tool versions must be managed by the user.',
     );
+  return { node: engines.node, pnpm };
+}
+
+/** @param {ReturnType<typeof checkEnvironment>} tools @param {{node: string, pnpm: string}} required */
+function checkVersions(tools, required) {
+  const problems = [];
+  for (const name of /** @type {const} */ (['node', 'pnpm'])) {
+    if (tools[name].version !== required[name])
+      problems.push(
+        `${name}: current ${tools[name].version}, required ${required[name]}. Path: ${tools[name].path}`,
+      );
   }
-  return { node: runtime.version, pnpm: manifest.packageManager.slice('pnpm@'.length) };
+  if (process.versions.node !== required.node)
+    problems.push(
+      `Installer Node.js: current ${process.versions.node}, required ${required.node}. Relaunch the installer after activating Node.`,
+    );
+  if (problems.length)
+    throw new Error(
+      `Version requirements not met:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nActivate compatible versions using your existing version manager, then rerun. No tools were installed or switched.`,
+    );
 }
 
 /** @param {string} command @param {string[]} args @param {string} cwd @param {boolean} [capture] */
 function run(command, args, cwd, capture = false) {
   const result = spawnSync(command, args, {
     cwd,
-    env: {
-      ...process.env,
-      PATH: `${join(cwd, '.toolchain/bin')}${delimiter}${process.env.PATH ?? ''}`,
-    },
+    env: childEnvironment(),
     encoding: 'utf8',
     stdio: capture ? 'pipe' : 'inherit',
   });
-  if (result.error || result.status !== 0) {
-    // Do not echo arguments or captured stderr: Git URLs may contain credentials.
+  // Captured stderr and arguments can contain credentials; never echo them.
+  if (result.error || result.status !== 0)
     throw new Error(
-      `${basename(command)} failed. Check access, prerequisites and network, then retry.`,
+      `${basename(command)} failed. Check your active environment, access and network, then retry.`,
     );
-  }
   return result.stdout ?? '';
 }
 
@@ -171,39 +227,17 @@ function excluded(path) {
   );
 }
 
-/** @param {string} target @param {string} name @param {{node: string, pnpm: string}} required */
-function install(target, name, required) {
-  mkdirSync(join(target, '.toolchain/bin'), { recursive: true });
-  run(
-    'npm',
-    [
-      'install',
-      '--prefix',
-      '.toolchain',
-      '--no-save',
-      '--package-lock=false',
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      `pnpm@${required.pnpm}`,
-    ],
-    target,
-  );
-  symlinkSync(
-    `../node_modules/@pnpm/exe.${process.platform}-${process.arch}/pnpm`,
-    join(target, '.toolchain/bin/pnpm'),
-  );
-  symlinkSync('../../node_modules/.bin/node', join(target, '.toolchain/bin/node'));
-  const pnpm = join(target, '.toolchain/bin/pnpm');
-  run(pnpm, ['install', '--frozen-lockfile'], target);
-  const installedNode = version(join(target, '.toolchain/bin/node'), target);
-  const installedPnpm = version(pnpm, target);
-  if (installedNode !== required.node || installedPnpm !== required.pnpm) {
+/** @param {string} target @param {string} name @param {{node: string, pnpm: string}} required @param {ReturnType<typeof checkEnvironment>} original */
+function install(target, name, required, original) {
+  const active = checkEnvironment(target);
+  checkVersions(active, required);
+  if (active.node.path !== original.node.path || active.pnpm.path !== original.pnpm.path)
     throw new Error(
-      `Local toolchain version mismatch. Expected Node ${required.node} / pnpm ${required.pnpm}; received Node ${installedNode ?? 'missing'} / pnpm ${installedPnpm ?? 'missing'}. Check devEngines.runtime and the lockfile, then follow README setup.`,
+      'Tool selection changed in the target directory. Activate your version manager and rerun from a stable environment.',
     );
-  }
-  console.log(`Verified local toolchain: Node.js ${installedNode}, pnpm ${installedPnpm}`);
+  const pnpm = active.pnpm.path;
+  if (!pnpm) throw new Error('pnpm is missing.');
+  run(pnpm, ['install', '--frozen-lockfile'], target);
   run(
     pnpm,
     [
@@ -246,7 +280,7 @@ function main() {
     return;
   }
   if (values.doctor) {
-    checkEnvironment(values['no-install']);
+    checkEnvironment(process.cwd());
     console.log(
       'Environment check passed. Template versions will be checked when creating a project.',
     );
@@ -264,7 +298,7 @@ function main() {
   } catch (error) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
   }
-  const host = checkEnvironment(values['no-install']);
+  const host = checkEnvironment(process.cwd());
   const temporary = mkdtempSync(join(tmpdir(), 'sid-starter-'));
   const source = join(temporary, 'source');
   let created = false;
@@ -286,14 +320,7 @@ function main() {
     const manifest = JSON.parse(readFileSync(join(source, 'package.json'), 'utf8'));
     const required = templateVersions(manifest);
     console.log(`Template requires Node.js ${required.node}, pnpm ${required.pnpm}`);
-    if (process.versions.node !== required.node)
-      console.log(
-        `Host Node.js ${process.versions.node} differs; ${values['no-install'] ? 'install the required local version later using README setup' : 'the required version will be installed locally'}.`,
-      );
-    if (host.pnpm !== required.pnpm)
-      console.log(
-        `Host pnpm ${host.pnpm ?? 'missing'} differs; ${values['no-install'] ? `install pnpm ${required.pnpm} locally later using README setup` : `pnpm ${required.pnpm} will be installed locally`}.`,
-      );
+    checkVersions(host, required);
     manifest.name = name;
     if (!existsSync(join(source, 'pnpm-lock.yaml')))
       throw new Error('Template lockfile is missing.');
@@ -305,6 +332,11 @@ function main() {
       copyFileSync(join(source, file), join(target, file));
     }
     writeFileSync(join(target, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    // Do not copy arbitrary registry credentials from the source's .npmrc.
+    writeFileSync(
+      join(target, '.npmrc'),
+      'manage-package-manager-versions=false\npackage-manager-strict-version=true\n',
+    );
     console.log(`Created ${name} from template commit ${revision}`);
   } catch (error) {
     if (created) rmSync(target, { recursive: true, force: true });
@@ -318,10 +350,11 @@ function main() {
         target,
         name,
         templateVersions(JSON.parse(readFileSync(join(target, 'package.json'), 'utf8'))),
+        host,
       );
     } catch (error) {
       console.error(
-        'Project files were kept. Follow README setup, then initialize Backlog if needed.',
+        'Project files were kept. Activate the required tools using your version manager, follow README setup, then initialize Backlog if needed.',
       );
       throw error;
     }
@@ -329,8 +362,8 @@ function main() {
   console.log(`Ready: ${target}`);
   console.log(
     values['no-install']
-      ? 'Follow README to install tools and initialize Backlog.'
-      : 'Next: cd into the project, export PATH="$PWD/.toolchain/bin:$PATH", then pnpm dev.',
+      ? 'Follow README to install project dependencies and initialize Backlog using your active tools.'
+      : 'Next: cd into the project, then pnpm dev with your active environment.',
   );
   console.log('For full verification: pnpm exec playwright install chromium, then pnpm verify.');
 }

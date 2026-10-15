@@ -1,7 +1,7 @@
 {
   "name": "create-sid-starter",
   "version": "0.1.0",
-  "description": "Create a project from the latest sid-starter with local Node and pnpm setup",
+  "description": "Create a sid-starter project using your existing Node and pnpm environment",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/SidStraw/mono-starter.git",

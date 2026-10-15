@@ -1,6 +1,9 @@
 packages:
   - apps/*
   - packages/*
+# Version managers select the tools; mismatches must fail instead of downloading.
+pmOnFail: error
+runtimeOnFail: error
 catalog:
   vite-plus: 1.0.0
   typescript: 7.0.2

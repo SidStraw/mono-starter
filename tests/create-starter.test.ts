@@ -28,28 +28,53 @@ function write(path: string, content: string) {
   writeFileSync(join(source, path), content);
 }
 
-function create(name: string, ...options: string[]) {
-  return spawnSync(process.execPath, [cli, join(temporary, name), '--repo', source, ...options], {
-    encoding: 'utf8',
-    timeout: 20_000,
-  });
-}
+const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
 
-function withTools(tools: Record<string, string | null>, name: string, ...options: string[]) {
+function toolsEnvironment(tools: Record<string, string | null> = {}, installSuccess = false) {
   const bin = join(temporary, 'bin');
   mkdirSync(bin, { recursive: true });
-  for (const [command, toolVersion] of Object.entries(tools)) {
+  const versions: Record<string, string | null> = { pnpm: '12.8.2', npm: '10.0.0', ...tools };
+  for (const [command, executable] of [
+    ['node', process.execPath],
+    ['git', realGit],
+  ]) {
+    if (!command || !executable || command in versions) continue;
+    if (!existsSync(join(bin, command))) symlinkSync(executable, join(bin, command));
+  }
+  for (const [command, toolVersion] of Object.entries(versions)) {
+    if (toolVersion === null) continue;
     const path = join(bin, command);
     writeFileSync(
       path,
-      `#!${process.execPath}\nif (process.argv[2] === '--version' && ${JSON.stringify(toolVersion)} !== null) { console.log(${JSON.stringify(toolVersion)}); } else { process.exitCode = 1; }\n`,
+      `#!${process.execPath}
+const fs = require('node:fs');
+if (process.env.COREPACK_ENABLE_NETWORK !== '0' || process.env.COREPACK_ENABLE_PROJECT_SPEC !== '0' || process.env.COREPACK_ENABLE_AUTO_PIN !== '0' || process.env.npm_config_manage_package_manager_versions !== 'false' || process.env.pnpm_config_pm_on_fail !== (process.argv[2] === '--version' ? 'ignore' : 'error') || process.env.pnpm_config_runtime_on_fail !== 'error') {
+  fs.writeFileSync(${JSON.stringify(join(temporary, 'unexpected-download'))}, 'automatic management was enabled'); process.exit(9);
+}
+if (process.argv[2] === '--version') { console.log(${JSON.stringify(toolVersion)}); }
+else { fs.appendFileSync(${JSON.stringify(join(temporary, 'calls.jsonl'))}, JSON.stringify({command:${JSON.stringify(command)},args:process.argv.slice(2),path:process.env.PATH})+'\\n'); process.exitCode = ${installSuccess ? 0 : 1}; }
+`,
     );
     chmodSync(path, 0o755);
   }
+  return {
+    ...process.env,
+    PATH: bin,
+    PNPM_CONFIG_PM_ON_FAIL: 'download',
+    NPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS: 'true',
+  };
+}
+
+function create(name: string, ...options: string[]) {
+  return withTools({}, name, ...options);
+}
+
+function withTools(tools: Record<string, string | null>, name: string, ...options: string[]) {
   return spawnSync(process.execPath, [cli, join(temporary, name), '--repo', source, ...options], {
     encoding: 'utf8',
     timeout: 20_000,
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+    env: toolsEnvironment(tools),
+    cwd: temporary,
   });
 }
 
@@ -65,7 +90,7 @@ beforeEach(() => {
     JSON.stringify({
       name: 'template',
       packageManager: 'pnpm@12.8.2',
-      devEngines: { runtime: { name: 'node', version: '24.21.0', onFail: 'download' } },
+      engines: { node: process.versions.node, pnpm: '12.8.2' },
     }),
   );
   write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
@@ -104,7 +129,6 @@ test('copies fresh tracked template files, renames root, and excludes history an
     'backlog',
     '.env.local',
     'apps/web/.env',
-    '.npmrc',
     '.aws',
     '.pi',
     'server.key',
@@ -114,6 +138,9 @@ test('copies fresh tracked template files, renames root, and excludes history an
   ]) {
     expect({ path, exists: existsSync(join(target, path)) }).toEqual({ path, exists: false });
   }
+  expect(readFileSync(join(target, '.npmrc'), 'utf8')).toBe(
+    'manage-package-manager-versions=false\npackage-manager-strict-version=true\n',
+  );
   expect(result.stdout).toContain(git('rev-parse', 'HEAD'));
 });
 
@@ -167,48 +194,158 @@ test('rejects tracked symlinks before writing a destination', () => {
 });
 
 test('installation failures keep generated files and report recovery instructions', () => {
-  const result = withTools({ npm: '10.0.0' }, 'recoverable');
+  const result = create('recoverable');
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('npm failed');
+  expect(result.stderr).toContain('pnpm failed');
   expect(result.stderr).toContain('Project files were kept');
   expect(existsSync(join(temporary, 'recoverable/package.json'))).toBe(true);
 });
 
-test('reports all missing required tools before fetching or writing project files', () => {
-  const result = withTools({ git: null, npm: null, pnpm: null }, 'missing-tools');
+test('reports missing required tools without downloading or creating project files', () => {
+  const result = withTools({ git: null, pnpm: null, npm: null }, 'missing-tools');
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('Install Git');
-  expect(result.stderr).toContain('npm is required');
-  expect(result.stdout).toContain('Host pnpm: not installed (optional');
+  expect(result.stderr).toContain('git: not found on PATH');
+  expect(result.stderr).toContain('pnpm: not found on PATH');
+  expect(result.stdout).toContain('npm: not found on PATH (optional');
   expect(result.stdout).not.toContain('Fetching template');
   expect(existsSync(join(temporary, 'missing-tools'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
-test('allows generation without npm or pnpm and shows required versions', () => {
-  const result = withTools({ npm: null, pnpm: null }, 'files-only', '--no-install');
+test('generation still requires matching tools but npm is optional', () => {
+  const result = withTools({ npm: null }, 'files-only', '--no-install');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('Template requires Node.js 24.21.0, pnpm 12.8.2');
-  expect(result.stdout).toContain('local toolchain installation is skipped');
+  expect(result.stdout).toContain(
+    `Template requires Node.js ${process.versions.node}, pnpm 12.8.2`,
+  );
   expect(existsSync(join(temporary, 'files-only/.toolchain'))).toBe(false);
+  expect(existsSync(join(temporary, 'calls.jsonl'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
-test('doctor checks the environment without fetching a template or creating files', () => {
-  const result = withTools({ npm: '10.0.0', pnpm: '10.0.0' }, 'doctor-only', '--doctor');
+test('doctor checks the active environment without fetching or creating files', () => {
+  const result = withTools({ pnpm: '10.33.2' }, 'doctor-only', '--doctor');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain('Host pnpm: 10.0.0');
+  expect(result.stdout).toContain('pnpm: 10.33.2');
   expect(result.stdout).toContain('Environment check passed');
   expect(result.stdout).not.toContain('Fetching template');
   expect(existsSync(join(temporary, 'doctor-only'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
-test('rejects missing template runtime declarations before creating project files', () => {
-  write('package.json', JSON.stringify({ name: 'incomplete', packageManager: 'pnpm@12.8.2' }));
-  git('add', '.');
-  git('commit', '-m', 'missing runtime fixture');
-  const result = create('incomplete', '--no-install');
+test('rejects pnpm version mismatch before destination creation without automatic switching', () => {
+  const result = withTools({ pnpm: '10.33.2' }, 'wrong-pnpm', '--no-install');
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('devEngines.runtime');
-  expect(existsSync(join(temporary, 'incomplete'))).toBe(false);
+  expect(result.stderr).toContain('current 10.33.2, required 12.8.2');
+  expect(result.stderr).toContain('existing version manager');
+  expect(existsSync(join(temporary, 'wrong-pnpm'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
+});
+
+test('rejects incompatible Node and legacy runtime download declarations', () => {
+  write(
+    'package.json',
+    JSON.stringify({ name: 'fixture', packageManager: 'pnpm@12.8.2', engines: { node: '99.0.0' } }),
+  );
+  git('add', '.');
+  git('commit', '-m', 'different node');
+  const wrong = create('wrong-node', '--no-install');
+  expect(wrong.status).not.toBe(0);
+  expect(wrong.stderr).toContain('required 99.0.0');
+  expect(existsSync(join(temporary, 'wrong-node'))).toBe(false);
+  write(
+    'package.json',
+    JSON.stringify({
+      packageManager: 'pnpm@12.8.2',
+      engines: { node: process.versions.node },
+      devEngines: { runtime: { onFail: 'download' } },
+    }),
+  );
+  git('add', '.');
+  git('commit', '-m', 'legacy runtime');
+  const legacy = create('legacy', '--no-install');
+  expect(legacy.stderr).toContain('devEngines.runtime is not supported');
+  expect(existsSync(join(temporary, 'legacy'))).toBe(false);
+});
+
+test('distinguishes a broken executable from a missing tool without leaking stderr', () => {
+  const env = toolsEnvironment({ pnpm: null });
+  const path = join(temporary, 'bin/pnpm');
+  writeFileSync(path, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 0, 0, 0]));
+  chmodSync(path, 0o755);
+  const result = spawnSync(process.execPath, [cli, '--doctor'], {
+    env,
+    cwd: temporary,
+    encoding: 'utf8',
+  });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('cannot execute (ENOEXEC/-8)');
+  expect(result.stderr).not.toContain('pnpm: not found');
+  expect(result.stderr).toContain(path);
+});
+
+test('reports permission and failed-probe errors instead of claiming tools are missing', () => {
+  const env = toolsEnvironment();
+  const path = join(temporary, 'bin/pnpm');
+  chmodSync(path, 0o644);
+  const denied = spawnSync(process.execPath, [cli, '--doctor'], {
+    env,
+    cwd: temporary,
+    encoding: 'utf8',
+  });
+  expect(denied.stderr).toContain('permission denied (EACCES)');
+  chmodSync(path, 0o755);
+  writeFileSync(path, `#!${process.execPath}\nconsole.error('secret-value');process.exitCode=7;\n`);
+  const failed = spawnSync(process.execPath, [cli, '--doctor'], {
+    env,
+    cwd: temporary,
+    encoding: 'utf8',
+  });
+  expect(failed.stderr).toContain('version check failed (exit 7)');
+  expect(failed.stderr).not.toContain('secret-value');
+});
+
+test('successful installation uses the user-selected pnpm without changing PATH or installing tools', () => {
+  const env = toolsEnvironment({}, true);
+  const result = spawnSync(
+    process.execPath,
+    [cli, join(temporary, 'installed'), '--repo', source],
+    { env, cwd: temporary, encoding: 'utf8' },
+  );
+  expect(result.status).toBe(0);
+  const calls: { command: string; args: string[]; path: string }[] = readFileSync(
+    join(temporary, 'calls.jsonl'),
+    'utf8',
+  )
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(calls.map((call) => call.command)).toEqual(['pnpm', 'pnpm', 'pnpm', 'pnpm']);
+  expect(calls[0]?.args).toEqual(['install', '--frozen-lockfile']);
+  expect(calls.every((call) => call.path === env.PATH)).toBe(true);
+  expect(existsSync(join(temporary, 'installed/.toolchain'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
+});
+
+test('a directory-sensitive manager changing pnpm stops before dependency installation', () => {
+  const env = toolsEnvironment({}, true);
+  const path = join(temporary, 'bin/pnpm');
+  const script = readFileSync(path, 'utf8').replace(
+    "if (process.argv[2] === '--version')",
+    "if (process.argv[2] === '--version' && process.cwd().endsWith('/changed')) { console.log('10.33.2'); process.exit(0); }\nif (process.argv[2] === '--version')",
+  );
+  writeFileSync(path, script);
+  const result = spawnSync(process.execPath, [cli, join(temporary, 'changed'), '--repo', source], {
+    env,
+    cwd: temporary,
+    encoding: 'utf8',
+  });
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('current 10.33.2, required 12.8.2');
+  expect(result.stderr).toContain('Project files were kept');
+  expect(existsSync(join(temporary, 'changed/package.json'))).toBe(true);
+  expect(existsSync(join(temporary, 'calls.jsonl'))).toBe(false);
+  expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
 test('help works without a destination, and invalid options and names fail', () => {

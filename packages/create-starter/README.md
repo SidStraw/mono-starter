@@ -1,54 +1,44 @@
 # create-sid-starter
 
-從任意工作目錄建立新專案，不必先 clone 範本 repository：
+使用你既有的 Node/pnpm 環境建立專案，不限定版本管理工具：
 
 ```sh
 npx create-sid-starter@latest my-project
-```
-
-同一個安裝器也支援 npm create 與已安裝的 Vite+：
-
-```sh
 npm create sid-starter@latest my-project
-vp create create-sid-starter -- my-project
 ```
 
-安裝器每次取得 `SidStraw/mono-starter` 預設分支的最新 commit。`@latest` 選擇 npm 上最新版安裝器；專案依賴依範本 lockfile 安裝。
+安裝器需要 Node.js 20+ 才能啟動，支援 macOS/Linux 的 arm64、x64。專案版本需求取自來源 `package.json` 的 `engines.node` 與 `packageManager`，兩者需要精確版本；`engines.pnpm` 若有宣告也必須一致。範本依賴仍依 lockfile 安裝。
 
-執行安裝器需要 Node.js 20+、npm、Git 與網路，支援 macOS/Linux 的 arm64、x64。不需要預先安裝 pnpm。安裝前會列出主機環境與缺少工具，提供修復指引；安裝後會確認專案本機 Node/pnpm 版本符合範本宣告。
+請先使用自己的版本管理工具啟用所需 Node/pnpm，並確保 Git 可以執行。安裝器不安裝或切換工具、不建立 `.toolchain`、不覆寫 PATH、不修改或清除全域設定與工具快取。
 
-若電腦完全沒有 Node/npm，`npx` 本身無法啟動。先安裝 [Node.js LTS（包含 npm/npx）](https://nodejs.org/en/download)。缺少 Git 時，安裝 [Git](https://git-scm.com/downloads) 後重新執行。
+缺少工具、版本不同、執行格式錯誤（ENOEXEC/-8）、權限不足與版本探測失敗會分別提示，附目前版本、專案要求與工具路徑。環境不符時停止，目的地尚未建立。npm 僅用於 npx 入口；直接使用 CLI 時可以沒有 npm。
 
 ```sh
-# 只檢查主機，不產生檔案或下載範本
+# 只檢查主機工具，不下載範本或建立專案
 npx create-sid-starter@latest --doctor
 
-# 只產生檔案，稍後安裝
+# 仍檢查環境與版本，只略過依賴安裝及 Backlog 初始化
 npx create-sid-starter@latest my-project --no-install
 
-# 固定範本 branch/tag；來源可使用 Git URL 或本機 Git repository
-npx create-sid-starter@latest my-project --ref v1.0.0
+# 指定 Git URL 或本機 repository，以及固定 branch/tag
+npx create-sid-starter@latest my-project --repo /path/to/template --ref v1.0.0
 
 npx create-sid-starter@latest --help
 ```
 
-目的地必須尚未存在；目錄名稱使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱。只複製 Git 追蹤的範本檔案，排除原 Git/Backlog 歷史、工具、產物及常見秘密檔；保留共用套件 scope。
+`--doctor` 檢查工具是否可用，範本版本會在建立專案時比對。工具探測與安裝的子行程禁止 Corepack 自動下載／寫入版本宣告、探測時停用 pnpm 自動切版，安裝時讓版本或 runtime 差異停止。第三方 shim 因管理器未啟用或禁止下載而失敗時，請透過自己的管理工具處理；安裝器不嘗試繞過或修復它。
 
-Node 版本取自 `devEngines.runtime`，pnpm 版本取自 `packageManager`，兩者都需要精確版本。工具安裝於新專案 `.toolchain` 與 `node_modules`，不更動全域版本。安裝器會安裝依賴、初始化獨立的 Backlog，最後驗證本機版本；安裝失敗時保留專案檔案並提示恢復方式。
+目的地必須尚未存在，目錄名稱使用小寫英文字母、數字、`-`、`_`。只複製 Git 追蹤檔案，排除舊 Git/Backlog 歷史、工具與常見秘密，保留共用套件 scope。來源 `.npmrc` 不會被複製，會產生只含 pnpm 10 停止切版與嚴格版本檢查的專案設定。
 
-完成後：
+版本符合後才安裝專案依賴並初始化 Backlog；進入目的地後會再次驗證工具選擇。安裝失敗保留專案檔案，請依產生的 README 恢復。完成後使用原本的環境：
 
 ```sh
 cd my-project
-export PATH="$PWD/.toolchain/bin:$PATH"
 pnpm dev
-```
 
-完整驗證另需 Chromium：
-
-```sh
+# 完整驗收需要 Chromium
 pnpm exec playwright install chromium
 pnpm verify
 ```
 
-Vite+ 的 npm 範本與參數轉交方式見[官方文件](https://viteplus.dev/guide/create)。
+完全沒有 Node/npm 時，npx 無法啟動；請先透過既有管理工具或 [Node.js 官方安裝方式](https://nodejs.org/en/download) 準備。Vite+ 的 create 入口可能先選擇自己的工具環境，因此本安裝器提供 npx／直接 CLI 入口；不保證能透過 vp create 保留原本的工具選擇。

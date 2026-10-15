@@ -4,20 +4,17 @@
 
 ## 開始使用
 
-需先有 Node.js 24、npm、Git 與網路。以下用原生 npm/pnpm 建立專案本機工具，不修改全域設定。專案使用的 Node 版本取自 `package.json` 的 `devEngines.runtime`，pnpm 版本取自 `packageManager`。
+先透過你既有的版本管理工具啟用符合 `package.json` 中 `engines.node`、`engines.pnpm` 與 `packageManager` 的版本，並準備 Git 與網路。版本宣告只用於檢查；本專案不安裝或切換 Node/pnpm，不修改 PATH 或全域設定，也不限定版本管理工具。
 
 ```sh
-mkdir -p .toolchain/bin
-npm install --prefix .toolchain --no-save --package-lock=false --ignore-scripts --no-audit --no-fund "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')"
-ln -sf "../node_modules/@pnpm/exe.$(node -p 'process.platform + "-" + process.arch')/pnpm" .toolchain/bin/pnpm
-ln -sf ../../node_modules/.bin/node .toolchain/bin/node
-export PATH="$PWD/.toolchain/bin:$PATH"
+node --version
+pnpm --version
 pnpm install --frozen-lockfile
 pnpm exec playwright install chromium
 pnpm dev
 ```
 
-Linux 缺少瀏覽器函式庫時，改用 `pnpm exec playwright install --with-deps chromium`。CI 涵蓋 Linux x64、macOS arm64；上述安裝方式目前不涵蓋 Windows。重開終端機後，重新執行 PATH 設定。
+若版本不同，先用自己的版本管理工具啟用專案要求的版本，再重新執行。不要略過版本檢查；目前只驗證精確版本的組合。Linux 缺少瀏覽器函式庫時，可使用 `pnpm exec playwright install --with-deps chromium`。
 
 | 指令               | 用途                                                    |
 | ------------------ | ------------------------------------------------------- |
@@ -44,7 +41,7 @@ Linux 缺少瀏覽器函式庫時，改用 `pnpm exec playwright install --with-
 
 ## CI 與依賴更新
 
-[Starter CI](.github/workflows/ci.yml) 在 PR、main push 或手動觸發時執行。官方 [pnpm/setup](https://github.com/pnpm/setup) 讀取 `package.json`，以 frozen lockfile 安裝；兩個平台都直接執行 `pnpm verify`。PR job 僅有讀取權限，不使用模型憑證。
+[Starter CI](.github/workflows/ci.yml) 在 PR、main push 或手動觸發時執行。官方 [pnpm/setup](https://github.com/pnpm/setup) 讀取 `package.json` 的 pnpm 版本，並以 workflow 明確宣告的 Node 版本準備 runner，再以 frozen lockfile 安裝；兩個平台都直接執行 `pnpm verify`。PR job 僅有讀取權限，不使用模型憑證。
 
 在 GitHub 為目標 repository 安裝 [Renovate App](https://docs.renovatebot.com/getting-started/installing-onboarding/)，即可使用 [renovate.json](renovate.json)。它管理版本、catalog、overrides、Node、pnpm、Actions 與每週 lockfile 更新。預設由維護者審查合併；若要開啟 automerge，先將 `starter/linux-x64`、`starter/macos-arm64` 設為必要檢查，並要求分支與 main 同步。
 
@@ -83,56 +80,50 @@ workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，
 
 ## 建立另一個專案
 
-本專案提供獨立 npm 安裝器 `create-sid-starter`。**第一版尚未發布 npm，以下 registry 指令需發布後才能使用**；完成發布後，任何專案都能在任意工作目錄直接執行，不必先 clone 本 repository：
+獨立 npm 安裝器 `create-sid-starter` 尚未發布。發布後可在任意工作目錄執行：
 
 ```sh
 npx create-sid-starter@latest my-project
-```
-
-同一套安裝流程支援 [npm create](https://docs.npmjs.com/cli/v11/commands/npm-init/) 與 [Vite+ 原生 create](https://viteplus.dev/guide/create)：
-
-```sh
 npm create sid-starter@latest my-project
-vp create create-sid-starter -- my-project
 ```
 
-安裝器只需 Node.js 20+ 即可啟動；會讀取範本的 `devEngines.runtime` 與 `packageManager`，由 pnpm 管理專案要求的 Node 版本，並驗證安裝後的版本。主機 Node 與目標版本不同、全域 pnpm 缺少或版本不同，都會顯示說明並安裝專案本機版本；不會切換或安裝全域工具。若 Git 或安裝所需 npm 缺少，會在 clone 前列出問題及安裝指引。
+安裝器需要 Node.js 20+ 才能啟動；建立專案時，啟動安裝器的 Node、PATH 選到的 Node/pnpm 都必須符合範本宣告的精確版本，並且 Git 可以執行。npm 僅用於 npx 入口，不是直接執行安裝器的必要工具。若完全沒有 Node/npm，需先透過既有管理工具或 [Node.js 官方安裝方式](https://nodejs.org/en/download) 準備啟動環境。
 
-完全沒有 Node/npm 的電腦無法執行 `npx`，需先安裝 [Node.js LTS（含 npm/npx）](https://nodejs.org/en/download)。支援 macOS/Linux 的 arm64、x64；網路錯誤會停止並回報失敗。
+安裝器使用目前環境，讀取範本需求後才建立目的地。Vite+ 的 create 入口可能先選擇自己的工具環境，因此不再註冊安裝器的 vp create 入口；專案仍使用 Vite+ 建置與測試。缺少工具、版本不符、無法執行、權限不足與版本探測失敗會分別提示目前版本、需求及工具路徑；請使用既有版本管理工具修正後重新執行。安裝器不安裝 Node/pnpm、不清除工具快取、不變更 PATH 或全域設定。
 
 ```sh
-# 只檢查環境，不建立專案
+# 只檢查目前工具能否執行，不下載範本或建立檔案
 npx create-sid-starter@latest --doctor
 
-# 只產生檔案，稍後依「開始使用」及本節的 Backlog 指令安裝
+# 環境仍需符合範本需求，只略過專案依賴與 Backlog 初始化
 npx create-sid-starter@latest my-project --no-install
 
-# 指定來源或固定 branch/tag；本機來源只取已 commit 的內容
+# 指定來源與 branch/tag，本機來源只取已 commit 的內容
 npx create-sid-starter@latest my-project --repo /path/to/template --ref v1.0.0
-```
 
-CLI 會重新 clone 來源，不使用範本快取；`@latest` 指最新版安裝器，範本取來源分支最新 commit，依賴仍依範本 lockfile 安裝。目的地必須尚未存在，最後一層目錄名稱只使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。
-
-預設會建立 `.toolchain` 中的 pnpm、由 pnpm 安裝指定 Node 與依賴，初始化新的 Backlog，關閉遠端整合與自動開啟瀏覽器。只複製 Git 追蹤的檔案，排除舊 `.git`、`backlog/`、工具、產物、快取與常見秘密檔；不接受範本中的 symlink。不會建立 Git commit 或寫入遠端。來源 repository 應維持不含秘密，排除規則不能辨識任意名稱的敏感檔案。
-
-```sh
-# 本 repository 的開發入口，不需要先發布 npm
-export PATH="$PWD/.toolchain/bin:$PATH"
+# 本 repository 的開發入口
 pnpm create:project ../my-project
-
-# 已註冊的 Vite+ 本機範本入口，同樣執行安裝器
-pnpm exec vp create sid-starter -- ../my-project
 ```
 
-安裝失敗會保留已產生的專案，依 README 完成本機工具與 Backlog 設定即可。CLI 不下載 Chromium；需要完整驗證時，在新專案執行：
+`@latest` 指 npm 上最新版安裝器；範本每次從來源分支取得最新 commit，專案依賴仍依 lockfile 安裝。目的地必須尚未存在，目錄名稱使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。範本必須宣告 `engines.node` 與精確 `packageManager`，不接受帶有自動 runtime 管理的舊範本。
+
+只複製 Git 追蹤的檔案，排除原 Git/Backlog 歷史、工具、產物與常見秘密檔，拒絕 symlink。來源 `.npmrc` 不會被複製；安裝器會產生只含停止 pnpm 10 自動切版、啟用版本檢查的專案 `.npmrc`。pnpm 12 的對應策略由 `pnpm-workspace.yaml` 的 `pmOnFail: error`、`runtimeOnFail: error` 宣告。
+
+探測與安裝的子行程會禁止 Corepack 網路下載與自動寫入版本宣告，探測時停用 pnpm 自動切版，安裝時讓版本或 runtime 差異直接失敗。這些限制不修改使用者設定。第三方 shim 若因禁止下載或管理器尚未啟用而無法提供版本，安裝器會停止並請使用者處理；不會繞過 shim。
+
+環境符合後，安裝器使用選到的 pnpm 安裝依賴並初始化獨立的 Backlog。安裝前會在目的地再次檢查，避免管理器因目錄變化而換到其他工具。失敗時保留已產生的檔案，依本頁的開始使用步驟恢復，再按需初始化 Backlog：
 
 ```sh
-export PATH="$PWD/.toolchain/bin:$PATH"
+pnpm exec backlog init my-project --defaults --no-git --integration-mode cli --agent-instructions agents --include-remote false --check-branches false --auto-open-browser false
+pnpm exec backlog config set filesystemOnly true
+pnpm exec vp fmt AGENTS.md
 pnpm exec playwright install chromium
 pnpm verify
 ```
 
-發布單位為 `packages/create-starter`，root 專案維持 private。套件只有 CLI 與使用文件，沒有 monorepo 開發依賴。維護者可先打包並從空目錄驗證，無須發布：
+`--doctor` 只檢查主機工具的可用性；範本的版本需求會在建立專案時檢查。它不下載範本，也不保證每一種第三方 shim 都沒有自己的外部行為。安裝器不呼叫任何版本管理工具的安裝／切版命令。
+
+套件位於 `packages/create-starter`，root 維持 private。發布前執行 `pnpm verify`，再打包並從空目錄驗證：
 
 ```sh
 pnpm --dir packages/create-starter pack --out /tmp/create-sid-starter-0.1.0.tgz
@@ -140,18 +131,4 @@ cd /tmp
 npx --yes --package=/tmp/create-sid-starter-0.1.0.tgz create-sid-starter my-project
 ```
 
-發布前須完成 `pnpm verify` 與 tarball 驗證，再由維護者明確授權將該 tarball 發布至 npm；本機 commit 不代表已發布。若範本來源是 private repository，使用既有 Git 認證或 `--repo`，不要將 token 放入指令。更多使用方式見 [安裝器 README](packages/create-starter/README.md)。
-
-手動建立的方式如下。
-
-複製來源時排除 `.git`、`backlog/`、`node_modules/`、`.toolchain/`、產物、快取與秘密。修改 root 名稱；若更換 scope，同步修改 package 名稱、workspace 相依性及程式碼／Vite+ 設定中的引用，再用 `pnpm install` 更新 lockfile。
-
-依上面的步驟建立本機工具，再初始化新的 Backlog：
-
-```sh
-pnpm exec backlog init my-project --defaults --no-git --integration-mode cli --agent-instructions agents --include-remote false --check-branches false --auto-open-browser false
-pnpm exec backlog config set filesystemOnly true
-pnpm verify
-```
-
-新 repository 需要自行啟用 Renovate、設定必要 CI 檢查；只有需要 Pi 診斷時才設定模型。
+本機 commit 與打包不代表已發布 npm；發布需維護者明確授權。新 repository 需要自行啟用 Renovate、設定必要 CI 檢查；需要 Pi 診斷時才設定模型。更多用法見 [安裝器 README](packages/create-starter/README.md)。

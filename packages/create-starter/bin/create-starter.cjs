@@ -2,7 +2,7 @@
 // Keep this entry compatible with older Node so it can print an actionable error.
 if (Number(process.versions.node.split('.')[0]) < 20) {
   console.error(
-    'create-sid-starter needs Node.js 20+ to start. Install a current Node.js LTS (includes npm/npx) from https://nodejs.org/en/download, then rerun the command. The project Node version is installed locally from the template.',
+    'create-sid-starter needs Node.js 20+ to start. Activate a compatible Node.js version using your existing version manager, then rerun the command. This installer does not install or switch Node/pnpm.',
   );
   process.exitCode = 1;
 } else {
