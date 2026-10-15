@@ -1,0 +1,12 @@
+{
+  "name": "@starter/create-starter",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "create-sid-starter": "bin/create-starter.mjs"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  }
+}

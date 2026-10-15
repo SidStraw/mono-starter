@@ -83,6 +83,45 @@ workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，
 
 ## 建立另一個專案
 
+已有此 repository 時，可以一個指令取得遠端預設分支的最新範本並完成安裝：
+
+```sh
+export PATH="$PWD/.toolchain/bin:$PATH"
+pnpm create:project ../my-project
+```
+
+CLI 需要 Node.js 24+、npm、Git 與網路，支援 macOS、Linux。它會重新 clone 來源，不使用範本快取；「最新」指來源分支的最新 commit，依賴仍依範本 lockfile 安裝。目的地必須尚未存在，最後一層目錄名稱只使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。
+
+預設會建立 `.toolchain` 中的 pnpm、由 pnpm 安裝指定 Node 與依賴，初始化新的 Backlog，關閉遠端整合與自動開啟瀏覽器。只複製 Git 追蹤的檔案，排除舊 `.git`、`backlog/`、工具、產物、快取與常見秘密檔；不接受範本中的 symlink。不會建立 Git commit 或寫入遠端。來源 repository 應維持不含秘密，排除規則不能辨識任意名稱的敏感檔案。
+
+```sh
+# 只產生檔案，稍後依「開始使用」及本節的 Backlog 指令安裝
+pnpm create:project ../my-project --no-install
+
+# 指定其他來源或固定 branch/tag；本機來源只取已 commit 的內容
+pnpm create:project ../my-project --repo /path/to/template --ref v1.0.0
+
+pnpm create:project --help
+```
+
+安裝失敗會保留已產生的專案，依 README 完成本機工具與 Backlog 設定即可。CLI 不下載 Chromium；需要完整驗證時，在新專案執行：
+
+```sh
+export PATH="$PWD/.toolchain/bin:$PATH"
+pnpm exec playwright install chromium
+pnpm verify
+```
+
+**遠端入口需先將本次 CLI 變更合併至 `main` 才能使用；本機完成不代表已發布。** 屆時不必預先 clone，使用 [npm exec/npx](https://docs.npmjs.com/cli/commands/npm-exec/) 的 tarball 入口：
+
+```sh
+npx --yes --package=https://github.com/SidStraw/mono-starter/archive/refs/heads/main.tar.gz create-sid-starter my-project
+```
+
+此入口需要能以 HTTPS 讀取來源。若來源是 private repository，先透過既有 Git 認證 clone，再使用本機入口；不要將 token 放入指令。npm 可能快取 CLI 套件，但 CLI 每次仍會重新 clone 最新範本。工具安裝在 npm 的執行快取，專案工具留在新專案內，不修改全域設定。
+
+手動建立的方式如下。
+
 複製來源時排除 `.git`、`backlog/`、`node_modules/`、`.toolchain/`、產物、快取與秘密。修改 root 名稱；若更換 scope，同步修改 package 名稱、workspace 相依性及程式碼／Vite+ 設定中的引用，再用 `pnpm install` 更新 lockfile。
 
 依上面的步驟建立本機工具，再初始化新的 Backlog：

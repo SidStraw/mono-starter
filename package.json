@@ -2,8 +2,12 @@
   "name": "vite-plus-starter",
   "version": "0.0.0",
   "private": true,
+  "bin": {
+    "create-sid-starter": "packages/create-starter/bin/create-starter.mjs"
+  },
   "type": "module",
   "scripts": {
+    "create:project": "node packages/create-starter/bin/create-starter.mjs",
     "dev": "vp run develop",
     "check": "vp run check-all",
     "test": "vp run test-all",
