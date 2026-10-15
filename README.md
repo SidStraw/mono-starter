@@ -83,25 +83,45 @@ workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，
 
 ## 建立另一個專案
 
-已有此 repository 時，可以一個指令取得遠端預設分支的最新範本並完成安裝：
+本專案提供獨立 npm 安裝器 `create-sid-starter`。**第一版尚未發布 npm，以下 registry 指令需發布後才能使用**；完成發布後，任何專案都能在任意工作目錄直接執行，不必先 clone 本 repository：
 
 ```sh
-export PATH="$PWD/.toolchain/bin:$PATH"
-pnpm create:project ../my-project
+npx create-sid-starter@latest my-project
 ```
 
-CLI 需要 Node.js 24+、npm、Git 與網路，支援 macOS、Linux。它會重新 clone 來源，不使用範本快取；「最新」指來源分支的最新 commit，依賴仍依範本 lockfile 安裝。目的地必須尚未存在，最後一層目錄名稱只使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。
+同一套安裝流程支援 [npm create](https://docs.npmjs.com/cli/v11/commands/npm-init/) 與 [Vite+ 原生 create](https://viteplus.dev/guide/create)：
+
+```sh
+npm create sid-starter@latest my-project
+vp create create-sid-starter -- my-project
+```
+
+安裝器只需 Node.js 20+ 即可啟動；會讀取範本的 `devEngines.runtime` 與 `packageManager`，由 pnpm 管理專案要求的 Node 版本，並驗證安裝後的版本。主機 Node 與目標版本不同、全域 pnpm 缺少或版本不同，都會顯示說明並安裝專案本機版本；不會切換或安裝全域工具。若 Git 或安裝所需 npm 缺少，會在 clone 前列出問題及安裝指引。
+
+完全沒有 Node/npm 的電腦無法執行 `npx`，需先安裝 [Node.js LTS（含 npm/npx）](https://nodejs.org/en/download)。支援 macOS/Linux 的 arm64、x64；網路錯誤會停止並回報失敗。
+
+```sh
+# 只檢查環境，不建立專案
+npx create-sid-starter@latest --doctor
+
+# 只產生檔案，稍後依「開始使用」及本節的 Backlog 指令安裝
+npx create-sid-starter@latest my-project --no-install
+
+# 指定來源或固定 branch/tag；本機來源只取已 commit 的內容
+npx create-sid-starter@latest my-project --repo /path/to/template --ref v1.0.0
+```
+
+CLI 會重新 clone 來源，不使用範本快取；`@latest` 指最新版安裝器，範本取來源分支最新 commit，依賴仍依範本 lockfile 安裝。目的地必須尚未存在，最後一層目錄名稱只使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。
 
 預設會建立 `.toolchain` 中的 pnpm、由 pnpm 安裝指定 Node 與依賴，初始化新的 Backlog，關閉遠端整合與自動開啟瀏覽器。只複製 Git 追蹤的檔案，排除舊 `.git`、`backlog/`、工具、產物、快取與常見秘密檔；不接受範本中的 symlink。不會建立 Git commit 或寫入遠端。來源 repository 應維持不含秘密，排除規則不能辨識任意名稱的敏感檔案。
 
 ```sh
-# 只產生檔案，稍後依「開始使用」及本節的 Backlog 指令安裝
-pnpm create:project ../my-project --no-install
+# 本 repository 的開發入口，不需要先發布 npm
+export PATH="$PWD/.toolchain/bin:$PATH"
+pnpm create:project ../my-project
 
-# 指定其他來源或固定 branch/tag；本機來源只取已 commit 的內容
-pnpm create:project ../my-project --repo /path/to/template --ref v1.0.0
-
-pnpm create:project --help
+# 已註冊的 Vite+ 本機範本入口，同樣執行安裝器
+pnpm exec vp create sid-starter -- ../my-project
 ```
 
 安裝失敗會保留已產生的專案，依 README 完成本機工具與 Backlog 設定即可。CLI 不下載 Chromium；需要完整驗證時，在新專案執行：
@@ -112,13 +132,15 @@ pnpm exec playwright install chromium
 pnpm verify
 ```
 
-**遠端入口需先將本次 CLI 變更合併至 `main` 才能使用；本機完成不代表已發布。** 屆時不必預先 clone，使用 [npm exec/npx](https://docs.npmjs.com/cli/commands/npm-exec/) 的 tarball 入口：
+發布單位為 `packages/create-starter`，root 專案維持 private。套件只有 CLI 與使用文件，沒有 monorepo 開發依賴。維護者可先打包並從空目錄驗證，無須發布：
 
 ```sh
-npx --yes --package=https://github.com/SidStraw/mono-starter/archive/refs/heads/main.tar.gz create-sid-starter my-project
+pnpm --dir packages/create-starter pack --out /tmp/create-sid-starter-0.1.0.tgz
+cd /tmp
+npx --yes --package=/tmp/create-sid-starter-0.1.0.tgz create-sid-starter my-project
 ```
 
-此入口需要能以 HTTPS 讀取來源。若來源是 private repository，先透過既有 Git 認證 clone，再使用本機入口；不要將 token 放入指令。npm 可能快取 CLI 套件，但 CLI 每次仍會重新 clone 最新範本。工具安裝在 npm 的執行快取，專案工具留在新專案內，不修改全域設定。
+發布前須完成 `pnpm verify` 與 tarball 驗證，再由維護者明確授權將該 tarball 發布至 npm；本機 commit 不代表已發布。若範本來源是 private repository，使用既有 Git 認證或 `--repo`，不要將 token 放入指令。更多使用方式見 [安裝器 README](packages/create-starter/README.md)。
 
 手動建立的方式如下。
 

@@ -1,6 +1,15 @@
 import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
+  create: {
+    templates: [
+      {
+        name: 'sid-starter',
+        description: 'Create a project with the latest sid-starter and local toolchain',
+        template: './packages/create-starter',
+      },
+    ],
+  },
   lint: {
     plugins: ['typescript', 'vitest'],
     options: { typeAware: true, typeCheck: true },

@@ -1,12 +1,23 @@
 {
-  "name": "@starter/create-starter",
-  "version": "0.0.0",
-  "private": true,
-  "bin": {
-    "create-sid-starter": "bin/create-starter.mjs"
+  "name": "create-sid-starter",
+  "version": "0.1.0",
+  "description": "Create a project from the latest sid-starter with local Node and pnpm setup",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SidStraw/mono-starter.git",
+    "directory": "packages/create-starter"
   },
+  "bin": {
+    "create-sid-starter": "bin/create-starter.cjs"
+  },
+  "files": [
+    "bin"
+  ],
   "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
   "engines": {
-    "node": ">=24"
+    "node": ">=20"
   }
 }

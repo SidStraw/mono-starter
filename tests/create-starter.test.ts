@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -12,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vite-plus/test';
 
-const cli = resolve('packages/create-starter/bin/create-starter.mjs');
+const cli = resolve('packages/create-starter/bin/create-starter.cjs');
 let temporary: string;
 let source: string;
 
@@ -34,6 +35,24 @@ function create(name: string, ...options: string[]) {
   });
 }
 
+function withTools(tools: Record<string, string | null>, name: string, ...options: string[]) {
+  const bin = join(temporary, 'bin');
+  mkdirSync(bin, { recursive: true });
+  for (const [command, toolVersion] of Object.entries(tools)) {
+    const path = join(bin, command);
+    writeFileSync(
+      path,
+      `#!${process.execPath}\nif (process.argv[2] === '--version' && ${JSON.stringify(toolVersion)} !== null) { console.log(${JSON.stringify(toolVersion)}); } else { process.exitCode = 1; }\n`,
+    );
+    chmodSync(path, 0o755);
+  }
+  return spawnSync(process.execPath, [cli, join(temporary, name), '--repo', source, ...options], {
+    encoding: 'utf8',
+    timeout: 20_000,
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` },
+  });
+}
+
 beforeEach(() => {
   temporary = mkdtempSync(join(tmpdir(), 'starter-cli-test-'));
   source = join(temporary, 'source');
@@ -41,7 +60,14 @@ beforeEach(() => {
   git('init', '--initial-branch=main');
   git('config', 'user.email', 'fixture@example.invalid');
   git('config', 'user.name', 'Fixture');
-  write('package.json', JSON.stringify({ name: 'template', packageManager: 'invalid-for-test' }));
+  write(
+    'package.json',
+    JSON.stringify({
+      name: 'template',
+      packageManager: 'pnpm@12.8.2',
+      devEngines: { runtime: { name: 'node', version: '24.21.0', onFail: 'download' } },
+    }),
+  );
   write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
   write('apps/web/src/main.ts', 'export const version = 1;\n');
   write('.env.example', 'EXAMPLE=\n');
@@ -141,11 +167,48 @@ test('rejects tracked symlinks before writing a destination', () => {
 });
 
 test('installation failures keep generated files and report recovery instructions', () => {
-  const result = create('recoverable');
+  const result = withTools({ npm: '10.0.0' }, 'recoverable');
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('exact pnpm');
+  expect(result.stderr).toContain('npm failed');
   expect(result.stderr).toContain('Project files were kept');
   expect(existsSync(join(temporary, 'recoverable/package.json'))).toBe(true);
+});
+
+test('reports all missing required tools before fetching or writing project files', () => {
+  const result = withTools({ git: null, npm: null, pnpm: null }, 'missing-tools');
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('Install Git');
+  expect(result.stderr).toContain('npm is required');
+  expect(result.stdout).toContain('Host pnpm: not installed (optional');
+  expect(result.stdout).not.toContain('Fetching template');
+  expect(existsSync(join(temporary, 'missing-tools'))).toBe(false);
+});
+
+test('allows generation without npm or pnpm and shows required versions', () => {
+  const result = withTools({ npm: null, pnpm: null }, 'files-only', '--no-install');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('Template requires Node.js 24.21.0, pnpm 12.8.2');
+  expect(result.stdout).toContain('local toolchain installation is skipped');
+  expect(existsSync(join(temporary, 'files-only/.toolchain'))).toBe(false);
+});
+
+test('doctor checks the environment without fetching a template or creating files', () => {
+  const result = withTools({ npm: '10.0.0', pnpm: '10.0.0' }, 'doctor-only', '--doctor');
+  expect(result.status).toBe(0);
+  expect(result.stdout).toContain('Host pnpm: 10.0.0');
+  expect(result.stdout).toContain('Environment check passed');
+  expect(result.stdout).not.toContain('Fetching template');
+  expect(existsSync(join(temporary, 'doctor-only'))).toBe(false);
+});
+
+test('rejects missing template runtime declarations before creating project files', () => {
+  write('package.json', JSON.stringify({ name: 'incomplete', packageManager: 'pnpm@12.8.2' }));
+  git('add', '.');
+  git('commit', '-m', 'missing runtime fixture');
+  const result = create('incomplete', '--no-install');
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('devEngines.runtime');
+  expect(existsSync(join(temporary, 'incomplete'))).toBe(false);
 });
 
 test('help works without a destination, and invalid options and names fail', () => {
