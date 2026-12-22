@@ -4,7 +4,7 @@
 
 ## 開始使用
 
-需要 Git、網路，以及符合 `package.json` 中 `engines.node`、`engines.pnpm` 範圍的 Node.js 與 pnpm。範圍內的版本都能直接使用，相依套件升版後不需要重新安裝工具。
+需要 Git、網路，以及與 `package.json` 的 `engines.node`、`engines.pnpm`、`packageManager` 完全相同的 Node.js 與 pnpm。版本是精確鎖定的，由 Renovate 提出更新；專案只檢查版本，不安裝或切換 Node/pnpm，不修改 PATH 或全域設定。
 
 ```sh
 node --version
@@ -18,17 +18,18 @@ Linux 缺少瀏覽器函式庫時，可使用 `pnpm exec playwright install --wi
 
 ### 工具版本
 
-| 宣告                                            | 用途                                                  |
-| ----------------------------------------------- | ----------------------------------------------------- |
-| `engines.node`、`engines.pnpm`                  | 本機接受的範圍；pnpm 在範圍外會停止並顯示可接受的版本 |
-| `packageManager`、workflow 的 `runtime: node@…` | CI 使用的精確版本，由 Renovate 更新，本機不必相同     |
-| `mise.toml`                                     | 讓 mise 選用 Node 24 與 pnpm 12 主版本線              |
+同一組精確版本宣告在四個地方，Renovate 會一起更新：
 
-使用 mise 時，第一次進入專案先執行 `mise trust`。之後 mise 會自動選用已安裝且符合的版本，缺少時執行 `mise install`。其他版本管理工具只要啟用範圍內的版本即可。腳本與 AI agent 的非互動 shell 不會隨目錄切換版本，請改用 `mise exec -- pnpm verify` 這類寫法。
+| 位置                           | 讀取者                  |
+| ------------------------------ | ----------------------- |
+| `engines.node`、`engines.pnpm` | pnpm 與安裝器的版本檢查 |
+| `packageManager`               | CI 的 pnpm/setup、Vite+ |
+| `mise.toml`                    | 本機的 mise             |
+| workflow 的 `runtime: node@…`  | CI 的 Node              |
 
-專案不讓 pnpm 下載或切換 pnpm 與 runtime（`pnpm-workspace.yaml` 的 `pmOnFail: ignore`、`runtimeOnFail: error`），也不修改 PATH 或全域設定。Vite+ 的 `vp run` 會把 `packageManager` 指定的 pnpm 下載到自己的資料目錄（macOS、Linux 為 `~/.local/share/vite-plus`）供任務內部使用，PATH 上的 pnpm 不受影響。
+使用 mise 時，第一次進入專案先執行 `mise trust`，再執行 `mise install`。之後每當版本更新合併進來，再執行一次 `mise install`；mise 會把新版本裝在自己的目錄，不影響其他專案與全域預設。其他版本管理工具請啟用相同版本。腳本與 AI agent 的非互動 shell 不會隨目錄切換版本，請改用 `mise exec -- pnpm verify` 這類寫法。
 
-Node 範圍取自相依套件宣告的支援版本，CI 只驗證 workflow 鎖定的版本。調整範圍前，先在新範圍兩端的版本執行 `pnpm verify`。
+pnpm 版本不同時會直接停止並顯示需要的版本，不會自行下載或切換（`pnpm-workspace.yaml` 的 `pmOnFail: error`、`runtimeOnFail: error`）。Vite+ 的 `vp run` 會把 `packageManager` 指定的 pnpm 下載到自己的資料目錄（macOS、Linux 為 `~/.local/share/vite-plus`）供任務內部使用，PATH 上的 pnpm 不受影響。
 
 | 指令               | 用途                                                    |
 | ------------------ | ------------------------------------------------------- |
@@ -63,7 +64,7 @@ Node 範圍取自相依套件宣告的支援版本，CI 只驗證 workflow 鎖�
 - workflow 的 Action（鎖定 commit SHA）、`runtime: node@…` 與 runner 版本。
 - 每週一次的 lockfile 更新。
 
-`engines` 與 `mise.toml` 是人工維護的接受範圍，Renovate 不會改寫。Node 維持在 24.x；semantic-release 26 與 conventionalcommits preset 10 需要 Node 26.13+，暫時保留在前一個主版本，與 Node 主版本一起調整。pnpm 13 的更新 PR 會被 `engines.pnpm` 擋下，確認相容後再放寬範圍。
+`engines`、`packageManager`、`mise.toml` 與 workflow 內的同一個工具版本會在同一個 PR 更新。Node 維持在 24.x；semantic-release 26 與 conventionalcommits preset 10 需要 Node 26.13+，暫時保留在前一個主版本，與 Node 主版本一起調整。Node 或 pnpm 的更新合併後，本機執行 `mise install` 取得新版本。
 
 預設由維護者審查合併；若要開啟 automerge，先將 `starter/linux-x64`、`starter/macos-arm64` 設為必要檢查，並要求分支與 main 同步。
 
@@ -132,9 +133,9 @@ npx create-sid-starter@latest my-project
 npm create sid-starter@latest my-project
 ```
 
-安裝器需要 Node.js 20+ 才能啟動；建立專案時，啟動安裝器的 Node、PATH 選到的 Node/pnpm 都必須落在範本 `engines` 宣告的範圍內，並且 Git 可以執行。npm 僅用於 npx 入口，不是直接執行安裝器的必要工具。若完全沒有 Node/npm，需先透過既有管理工具或 [Node.js 官方安裝方式](https://nodejs.org/en/download) 準備啟動環境。
+安裝器需要 Node.js 20+ 才能啟動；建立專案時，啟動安裝器的 Node、PATH 選到的 Node/pnpm 都必須符合範本宣告的精確版本，並且 Git 可以執行。npm 僅用於 npx 入口，不是直接執行安裝器的必要工具。若完全沒有 Node/npm，需先透過既有管理工具或 [Node.js 官方安裝方式](https://nodejs.org/en/download) 準備啟動環境。
 
-安裝器使用目前環境，讀取範本需求後才建立目的地。Vite+ 的 create 入口可能先選擇自己的工具環境，因此不再註冊安裝器的 vp create 入口；專案仍使用 Vite+ 建置與測試。缺少工具、版本超出範圍、無法執行、權限不足與版本探測失敗會分別提示目前版本、接受範圍及工具路徑；請使用既有版本管理工具修正後重新執行。安裝器不安裝 Node/pnpm、不清除工具快取、不變更 PATH 或全域設定。
+安裝器使用目前環境，讀取範本需求後才建立目的地。Vite+ 的 create 入口可能先選擇自己的工具環境，因此不再註冊安裝器的 vp create 入口；專案仍使用 Vite+ 建置與測試。缺少工具、版本不符、無法執行、權限不足與版本探測失敗會分別提示目前版本、需求及工具路徑；請使用既有版本管理工具修正後重新執行。安裝器不安裝 Node/pnpm、不清除工具快取、不變更 PATH 或全域設定。
 
 ```sh
 # 只檢查目前工具能否執行，不下載範本或建立檔案
@@ -150,13 +151,13 @@ npx create-sid-starter@latest my-project --repo /path/to/template --ref v1.0.0
 pnpm create:project ../my-project
 ```
 
-`@latest` 指 npm 上最新版安裝器；範本每次從來源分支取得最新 commit，專案依賴仍依 lockfile 安裝。目的地必須尚未存在，目錄名稱使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。範本必須宣告 `engines.node` 範圍與精確 `packageManager`，不接受帶有自動 runtime 管理的舊範本。`engines.pnpm` 範圍必須涵蓋 `packageManager` 的版本；未宣告時只接受該精確版本。範圍支援 `>=`、`>`、`<`、`<=`、`^`、`~`、`24.x` 與 `||`，其他語法會在建立目的地前被拒絕。
+`@latest` 指 npm 上最新版安裝器；範本每次從來源分支取得最新 commit，專案依賴仍依 lockfile 安裝。目的地必須尚未存在，目錄名稱使用小寫英文字母、數字、`-`、`_`，並作為 root package 名稱；共用套件保留 `@starter` scope。範本必須宣告 `engines.node` 與精確 `packageManager`，不接受帶有自動 runtime 管理的舊範本。
 
-只複製 Git 追蹤的檔案，排除原 Git/Backlog 歷史、工具、產物與常見秘密檔，拒絕 symlink。來源 `.npmrc` 不會被複製；安裝器會產生只含停止 pnpm 10 自動切版的專案 `.npmrc`。pnpm 12 的對應策略由 `pnpm-workspace.yaml` 的 `pmOnFail: ignore`、`runtimeOnFail: error` 宣告。
+只複製 Git 追蹤的檔案，排除原 Git/Backlog 歷史、工具、產物與常見秘密檔，拒絕 symlink。來源 `.npmrc` 不會被複製；安裝器會產生只含停止 pnpm 10 自動切版、啟用版本檢查的專案 `.npmrc`。pnpm 12 的對應策略由 `pnpm-workspace.yaml` 的 `pmOnFail: error`、`runtimeOnFail: error` 宣告。
 
-探測與安裝的子行程會禁止 Corepack 網路下載與自動寫入版本宣告，並停用 pnpm 自動切版與 runtime 下載；版本是否可用由安裝器依範圍比對。這些限制不修改使用者設定。第三方 shim 若因禁止下載或管理器尚未啟用而無法提供版本，安裝器會停止並請使用者處理；不會繞過 shim。
+探測與安裝的子行程會禁止 Corepack 網路下載與自動寫入版本宣告，探測時停用 pnpm 自動切版，安裝時讓版本或 runtime 差異直接失敗。這些限制不修改使用者設定。第三方 shim 若因禁止下載或管理器尚未啟用而無法提供版本，安裝器會停止並請使用者處理；不會繞過 shim。
 
-環境符合後，安裝器使用選到的 pnpm 安裝依賴並初始化獨立的 Backlog。新專案沿用範本的 `mise.toml`，使用 mise 時進入目錄後執行一次 `mise trust`。安裝前會在目的地再次檢查，避免管理器因目錄變化而換到其他工具。失敗時保留已產生的檔案，依本頁的開始使用步驟恢復，再按需初始化 Backlog：
+環境符合後，安裝器使用選到的 pnpm 安裝依賴並初始化獨立的 Backlog。新專案沿用範本的 `mise.toml`，使用 mise 時進入目錄後執行一次 `mise trust` 與 `mise install`。安裝前會在目的地再次檢查，避免管理器因目錄變化而換到其他工具。失敗時保留已產生的檔案，依本頁的開始使用步驟恢復，再按需初始化 Backlog：
 
 ```sh
 pnpm exec backlog init my-project --defaults --no-git --integration-mode cli --agent-instructions agents --include-remote false --check-branches false --auto-open-browser false

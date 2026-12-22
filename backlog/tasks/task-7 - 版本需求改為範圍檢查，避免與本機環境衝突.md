@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T13:32:00Z'
-updated_date: '2026-12-22T13:43:00Z'
+updated_date: '2026-12-22T14:02:00Z'
 labels: []
 dependencies: []
 ordinal: 7000
@@ -49,6 +49,8 @@ PASS：`pnpm verify` 在 Node 22.23.5、24.21.0、26.7.0 搭配 pnpm 12.8.2 全�
 限制：`mise.toml` 需要使用者執行一次 `mise trust`，未代為執行。Vite+ 的 `vp run` 仍會把 `packageManager` 指定的 pnpm 下載到 `~/.local/share/vite-plus`，這是 Vite+ 內建行為，本機 CLI 沒有找到關閉設定，已在 README 說明。Node 22 與 26 只有本機驗證，CI 僅驗證鎖定的 Node 24。
 
 PASS（端對端）：`pnpm pack` 產生的 tarball 經 npx 從空目錄建立 demo-app（來源為本機分支 `feat/range-engines-auto-release`），依賴安裝與 Backlog 初始化完成，新專案 `pnpm verify` 通過（27 + 1 測試、audit）。預設環境（Node 22.23.5 / pnpm 10.33.2）執行同一安裝器時顯示 `pnpm: current 10.33.2, required >=12.8.2 <13.0.0`，目的地未建立。
+
+2026-12-22 使用者否決範圍政策：期望精確版本搭配自動更新。本任務的版本政策由 TASK-10 取代；`mise.toml` 與封裝測試的修正保留。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

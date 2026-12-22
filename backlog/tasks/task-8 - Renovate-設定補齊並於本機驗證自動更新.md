@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T13:32:00Z'
-updated_date: '2026-12-22T13:53:00Z'
+updated_date: '2026-12-22T14:07:00Z'
 labels: []
 dependencies: []
 ordinal: 8000
@@ -45,6 +45,8 @@ dry-run 發現並修正：(1) Renovate 45 的 github-actions manager 已原生�
 PASS（模擬）：手動套用 Renovate 將提出的 Vite+ 更新（vite-plus 1.11.1、core 8.4.4001、vitest 5.1.2）後，`pnpm install`、`pnpm peers check`、`pnpm verify` 全數通過；模擬已還原，留給 Renovate 提出。dry-run 預計的分支：backlog.md 1.x 與 2.x、pi-coding-agent、node 24.x（workflow 與 @types/node）、playwright、pnpm 12.x、typescript 7.x、ubuntu 26.x、vite+-toolchain。
 
 NOT VERIFIED：Action 版本（checkout、pnpm/setup、upload-artifact）已被偵測，但本機 dry-run 沒有提供 GitHub token，版本查詢被略過。lockfile maintenance 與實際 PR 建立需要 Renovate App 安裝後才能確認。
+
+2026-12-22 TASK-10 之後，`engines` 與 `mise.toml` 恢復為精確版本並交由 Renovate 更新，本任務中停用這兩者的規則已移除。
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

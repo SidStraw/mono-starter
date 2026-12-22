@@ -1,9 +1,8 @@
 packages:
   - apps/*
   - packages/*
-# Version managers select the tools. pnpm never downloads or switches pnpm or a runtime;
-# package.json engines ranges decide whether the active tools are accepted.
-pmOnFail: ignore
+# Version managers select the exact tools; mismatches must fail instead of downloading.
+pmOnFail: error
 runtimeOnFail: error
 catalog:
   vite-plus: 1.6.0
