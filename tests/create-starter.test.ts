@@ -279,8 +279,10 @@ test('distinguishes a broken executable from a missing tool without leaking stde
     encoding: 'utf8',
   });
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('cannot execute (ENOEXEC/-8)');
-  expect(result.stderr).not.toContain('pnpm: not found');
+  // Linux retries an unrecognised binary through /bin/sh, so the failure arrives as an exit status
+  // instead of ENOEXEC.
+  expect(result.stderr).toMatch(/cannot execute \(ENOEXEC\/-8\)|version check failed \(exit \d+\)/);
+  expect(result.stderr).not.toContain('not found');
   expect(result.stderr).toContain(path);
 });
 
