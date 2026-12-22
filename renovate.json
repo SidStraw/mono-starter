@@ -13,12 +13,24 @@
   },
   "packageRules": [
     {
+      "description": "vite-plus pins its own Vite alias and Vitest; the core package follows Vite's version line, so its jumps belong in the same PR",
       "matchPackageNames": ["vite-plus", "vitest", "@voidzero-dev/vite-plus-core"],
-      "groupName": "Vite+ toolchain"
+      "groupName": "Vite+ toolchain",
+      "separateMajorMinor": false
     },
     {
       "matchPackageNames": ["node", "@types/node"],
       "allowedVersions": ">=24.0.0 <25.0.0"
+    },
+    {
+      "description": "engines are accepted ranges that are widened by hand; pinning them would break local environments",
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "description": "mise.toml declares major lines only",
+      "matchManagers": ["mise"],
+      "enabled": false
     }
   ]
 }

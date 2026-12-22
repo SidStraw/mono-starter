@@ -1,11 +1,11 @@
 ---
 id: TASK-7
 title: 版本需求改為範圍檢查，避免與本機環境衝突
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T13:32:00Z'
-updated_date: '2026-12-22T13:42:00Z'
+updated_date: '2026-12-22T13:43:00Z'
 labels: []
 dependencies: []
 ordinal: 7000
@@ -19,10 +19,10 @@ ordinal: 7000
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 `engines` 以範圍宣告 Node 與 pnpm，本機已安裝的 Node 24.x 與 pnpm 12.x 不需重新安裝即可執行 `pnpm install` 與 `pnpm verify`
-- [ ] #2 專案提供 `mise.toml` 宣告主版本線，pnpm 不下載或切換自身版本與 runtime
-- [ ] #3 安裝器以範圍比對範本需求，範圍外仍在建立目的地前停止並提示，測試涵蓋範圍內、範圍外與不支援的語法
-- [ ] #4 README、安裝器 README 與 AGENTS.md 的版本政策說明與實際行為一致
+- [x] #1 `engines` 以範圍宣告 Node 與 pnpm，本機已安裝的 Node 24.x 與 pnpm 12.x 不需重新安裝即可執行 `pnpm install` 與 `pnpm verify`
+- [x] #2 專案提供 `mise.toml` 宣告主版本線，pnpm 不下載或切換自身版本與 runtime
+- [x] #3 安裝器以範圍比對範本需求，範圍外仍在建立目的地前停止並提示，測試涵蓋範圍內、範圍外與不支援的語法
+- [x] #4 README、安裝器 README 與 AGENTS.md 的版本政策說明與實際行為一致
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,4 +47,12 @@ PASS：`pnpm verify` 在 Node 22.23.5、24.21.0、26.7.0 搭配 pnpm 12.8.2 全�
 安裝器：新增範圍比對（`>=`、`>`、`<`、`<=`、`=`、`^`、`~`、x-range、`||`），連字號範圍與 prerelease 拒絕；`engines.pnpm` 必須涵蓋 `packageManager`。新增 3 個測試（14 組範圍案例、不支援語法、未宣告 `engines.pnpm`）。封裝測試改用執行當下的 pnpm 版本建立 fixture，不再依賴特定版本。
 
 限制：`mise.toml` 需要使用者執行一次 `mise trust`，未代為執行。Vite+ 的 `vp run` 仍會把 `packageManager` 指定的 pnpm 下載到 `~/.local/share/vite-plus`，這是 Vite+ 內建行為，本機 CLI 沒有找到關閉設定，已在 README 說明。Node 22 與 26 只有本機驗證，CI 僅驗證鎖定的 Node 24。
+
+PASS（端對端）：`pnpm pack` 產生的 tarball 經 npx 從空目錄建立 demo-app（來源為本機分支 `feat/range-engines-auto-release`），依賴安裝與 Backlog 初始化完成，新專案 `pnpm verify` 通過（27 + 1 測試、audit）。預設環境（Node 22.23.5 / pnpm 10.33.2）執行同一安裝器時顯示 `pnpm: current 10.33.2, required >=12.8.2 <13.0.0`，目的地未建立。
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+版本需求由精確鎖定改為範圍：`engines.node` 為 `^22.19.0 || ^24.11.0 || >=26.0.0`，`engines.pnpm` 為 `>=12.8.2 <13.0.0`，`packageManager` 保留為 CI 的精確版本。`pmOnFail: ignore` 讓 pnpm 不下載也不切換自身版本，新增 `mise.toml` 宣告主版本線，安裝器改以範圍比對並補上測試，README、安裝器 README 與 AGENTS.md 同步更新。本機既有的 Node 24.21.0 / pnpm 12.8.2 不需安裝任何工具即可通過 `pnpm verify`，Node 22.23.5 與 26.7.0 也通過。待使用者處理：執行一次 `mise trust`。風險：Node 22、26 與 pnpm 12.8.2 沒有 CI 覆蓋；Vite+ 仍會自行快取鎖定版本的 pnpm。
+<!-- SECTION:FINAL_SUMMARY:END -->

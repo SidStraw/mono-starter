@@ -57,9 +57,17 @@ Node 範圍取自相依套件宣告的支援版本，CI 只驗證 workflow 鎖�
 
 [Starter CI](.github/workflows/ci.yml) 在 PR、main push 或手動觸發時執行。官方 [pnpm/setup](https://github.com/pnpm/setup) 讀取 `package.json` 的 pnpm 版本，並以 workflow 明確宣告的 Node 版本準備 runner，再以 frozen lockfile 安裝；兩個平台都直接執行 `pnpm verify`。PR job 僅有讀取權限，不使用模型憑證。
 
-在 GitHub 為目標 repository 安裝 [Renovate App](https://docs.renovatebot.com/getting-started/installing-onboarding/)，即可使用 [renovate.json](renovate.json)。它管理版本、catalog、overrides、Node、pnpm、Actions 與每週 lockfile 更新。預設由維護者審查合併；若要開啟 automerge，先將 `starter/linux-x64`、`starter/macos-arm64` 設為必要檢查，並要求分支與 main 同步。
+自動更新由 Renovate 提出 PR。先在 GitHub 為目標 repository 安裝 [Renovate App](https://docs.renovatebot.com/getting-started/installing-onboarding/)；未安裝時不會有任何更新 PR。安裝後它依 [renovate.json](renovate.json) 管理：
 
-共用開發依賴的版本放在 `pnpm-workspace.yaml` 的 catalog。Vite+ 的 Vite alias 與 Vitest override 依[官方安裝方式](https://github.com/voidzero-dev/vite-plus/tree/main/packages/cli#installation) 保持與其內含版本一致；相關更新會放在同一個 Renovate PR。若升版需要調整設定，使用 `pnpm exec vp migrate` 協助遷移，再執行完整驗證。安裝腳本由 pnpm 的 `allowBuilds` 管理，新增允許項目需要審查。
+- `package.json` 的相依套件與 `packageManager`，`pnpm-workspace.yaml` 的 catalog 與 overrides。
+- workflow 的 Action（鎖定 commit SHA）、`runtime: node@…` 與 runner 版本。
+- 每週一次的 lockfile 更新。
+
+`engines` 與 `mise.toml` 是人工維護的接受範圍，Renovate 不會改寫。Node 維持在 24.x。pnpm 13 的更新 PR 會被 `engines.pnpm` 擋下，確認相容後再放寬範圍。
+
+預設由維護者審查合併；若要開啟 automerge，先將 `starter/linux-x64`、`starter/macos-arm64` 設為必要檢查，並要求分支與 main 同步。
+
+共用開發依賴的版本放在 `pnpm-workspace.yaml` 的 catalog。Vite+ 的 Vite alias 與 Vitest override 依[官方安裝方式](https://github.com/voidzero-dev/vite-plus/tree/main/packages/cli#installation) 保持與其內含版本一致。vite-plus 自 1.7 起，`@voidzero-dev/vite-plus-core` 改用跟隨 Vite 的版號，Renovate 因此把 vite-plus、Vite alias 與 Vitest override 放在同一個 PR，不拆分主版本。若升版需要調整設定，使用 `pnpm exec vp migrate` 協助遷移，再執行完整驗證。安裝腳本由 pnpm 的 `allowBuilds` 管理，新增允許項目需要審查。
 
 ## Pi 協助診斷 CI
 
