@@ -95,7 +95,12 @@ release job 只在 main 的 push 執行，以 `contents: write` 建立標籤與 
 
 ## Pi 協助診斷 CI
 
-[Pi CI diagnosis](.github/workflows/pi-diagnose.yml) 使用 Pi 原生 CLI。維護者在預設分支手動選擇失敗的 Actions run ID，Pi 讀取失敗日誌的最後 100,000 bytes，將原因分析、修正建議與待執行測試寫入該次診斷的 Actions summary。
+[Pi CI diagnosis](.github/workflows/pi-diagnose.yml) 使用 Pi 原生 CLI，有兩種觸發方式：
+
+- **自動**：Renovate 的更新 PR（`renovate/` 分支）在 Starter CI 失敗後自動執行。Pi 讀取 PR 說明中的 release notes、排除 lockfile 的檔案差異，以及失敗日誌的最後 100,000 bytes，判斷是哪個更新造成失敗、本專案需要調整什麼、該執行哪些測試，並把結果更新在該 PR 的單一留言。fork 與其他分支的 PR 不會觸發。
+- **手動**：維護者在預設分支選擇任何失敗的 Actions run ID，Pi 只讀取失敗日誌，結果寫入該次診斷的 Actions summary。
+
+每次自動診斷都會呼叫一次模型；同一個 PR 有新的 CI 結果時，進行中的診斷會被取代。Pi 不修改程式碼，也不影響 CI 結果或合併；通過驗證的更新不會觸發診斷。
 
 使用 OpenCode Go 的 GLM-5.3 時，到 repository 的 **Settings → Secrets and variables → Actions** 設定：
 
@@ -108,7 +113,7 @@ release job 只在 main 的 push 執行，以 `contents: write` 建立標籤與 
 
 Pi 已內建此 [provider/model](https://pi.dev/models/opencode-go/glm-5-3)，會使用 Go 的 `/zen/go/v1` endpoint，無須另外建立 provider。日誌片段會送往 OpenCode；Go 用量以 [Console 與方案限制](https://opencode.ai/docs/go/) 為準。`Use balance` 開啟後，超出 Go 用量可能改扣 Zen 餘額。
 
-workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，不開啟互動介面。一次性執行與 session 保存是分開的功能。Pi 的工具、擴充功能與專案設定仍停用；它提供建議，實際測試結果以 CI 為準，沒有自動修復或 PR 回寫。
+workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，不開啟互動介面。一次性執行與 session 保存是分開的功能。Pi 的工具、擴充功能與專案設定仍停用；它提供建議，實際測試結果以 CI 為準，沒有自動修復。模型憑證只存在於診斷 job，該 job 對 repository 僅有讀取權限；寫入 PR 留言由另一個不接觸模型憑證的 job 執行，留言中的 `@` 會被中和，避免模型輸出通知任何帳號。PR 說明、差異與日誌都以不可信資料處理。
 
 失敗與接續方式：
 
@@ -120,7 +125,7 @@ workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，
 
 接續使用已落盤的對話歷史，不保證保留中斷瞬間尚未寫入的串流內容。runner 消失或 artifact 上傳失敗時，也無法保證復原該次新增紀錄；模型正常失敗及行程逾時後，workflow 會嘗試保存 session。
 
-未啟用 `PI_DIAGNOSE_ENABLED` 時，Pi job 會跳過；啟用後缺少 provider、model 或 key，job 會失敗。一般 CI 不受 Pi 設定影響。手動 workflow 必須先合併到預設分支才能執行。
+未啟用 `PI_DIAGNOSE_ENABLED` 時，Pi job 會跳過；啟用後缺少 provider、model 或 key，job 會失敗。一般 CI 不受 Pi 設定影響。自動與手動診斷都以預設分支上的 workflow 為準，必須先合併到預設分支才能執行。
 
 本機可使用 `PI_CODING_AGENT_DIR="$PWD/.pi/agent" pnpm exec pi` 協助開發與執行測試，將設定及 session 留在已忽略的專案目錄。依 [Pi 文件](https://github.com/earendil-works/pi/tree/main/packages/coding-agent/docs) 設定自己的模型認證，完成變更後執行 `pnpm verify`。
 
