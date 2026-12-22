@@ -1,0 +1,23 @@
+{
+  "name": "create-sid-starter",
+  "version": "0.1.0",
+  "description": "Create a sid-starter project using your existing Node and pnpm environment",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SidStraw/mono-starter.git",
+    "directory": "packages/create-starter"
+  },
+  "bin": {
+    "create-sid-starter": "bin/create-starter.cjs"
+  },
+  "files": [
+    "bin"
+  ],
+  "type": "module",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

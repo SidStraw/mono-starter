@@ -1,10 +1,13 @@
 packages:
   - apps/*
   - packages/*
+# Version managers select the exact tools; mismatches must fail instead of downloading.
+pmOnFail: error
+runtimeOnFail: error
 catalog:
-  vite-plus: 1.0.0
+  vite-plus: 1.6.0
   typescript: 7.0.2
-  '@types/node': 24.19.1
+  '@types/node': 24.19.2
 saveExact: true
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
@@ -17,9 +20,12 @@ allowBuilds:
   esbuild: true
   '@google/genai': false
   protobufjs: false
+# Needed while the aliased @voidzero-dev/vite-plus-core is on its own 1.x line. From vite-plus 1.7 the
+# core package follows Vite's version and satisfies the peer range without this rule.
 peerDependencyRules:
   allowedVersions:
-    vitest@5.0.1>vite: 1.0.0
+    vitest>vite: '1'
+    '@vitest/mocker>vite': '1'
 overrides:
-  vite@*: npm:@voidzero-dev/vite-plus-core@1.0.0
-  vitest@*: 5.0.1
+  vite@*: npm:@voidzero-dev/vite-plus-core@1.6.0
+  vitest@*: 5.1.0

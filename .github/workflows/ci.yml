@@ -8,7 +8,8 @@ permissions:
   contents: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # A run on main may be publishing a release, so only superseded PR runs are cancelled.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   verify:
     name: starter/${{ matrix.id }}
@@ -26,9 +27,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3.0.0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          dest: .toolchain
+          dest: ${{ runner.temp }}/starter-tools
+          runtime: node@24.22.3
           require-lockfile: true
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm verify
+  release:
+    name: release
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # Git tag and GitHub Release
+      id-token: write # npm trusted publishing; no npm token is stored
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          dest: ${{ runner.temp }}/starter-tools
+          runtime: node@24.22.3
+          require-lockfile: true
+      - run: pnpm exec semantic-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

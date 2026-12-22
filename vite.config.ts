@@ -22,7 +22,10 @@ export default defineConfig({
         dependsOn: ['@starter/core#build'],
         cache: false,
       },
-      'check-all': { command: 'vp check', dependsOn: ['@starter/core#build'] },
+      'check-all': {
+        command: ['vp check', 'tsc --noEmit -p packages/create-starter/tsconfig.json'],
+        dependsOn: ['@starter/core#build'],
+      },
       'test-all': {
         command: ['vp test run', 'playwright test'],
         dependsOn: ['@starter/web#build'],

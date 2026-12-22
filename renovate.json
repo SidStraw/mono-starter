@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "rangeStrategy": "pin",
+  "semanticCommits": "enabled",
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "automerge": false,
@@ -13,12 +14,30 @@
   },
   "packageRules": [
     {
+      "description": "vite-plus pins its own Vite alias and Vitest; the core package follows Vite's version line, so its jumps belong in the same PR",
       "matchPackageNames": ["vite-plus", "vitest", "@voidzero-dev/vite-plus-core"],
-      "groupName": "Vite+ toolchain"
+      "groupName": "Vite+ toolchain",
+      "separateMajorMinor": false
     },
     {
       "matchPackageNames": ["node", "@types/node"],
       "allowedVersions": ">=24.0.0 <25.0.0"
+    },
+    {
+      "description": "semantic-release 26 needs Node 26.13+; lift this together with the Node 24 limit",
+      "matchPackageNames": ["semantic-release"],
+      "allowedVersions": "<26.0.0"
+    },
+    {
+      "description": "The conventionalcommits preset 10 needs the changelog writer that ships with semantic-release 26",
+      "matchPackageNames": ["conventional-changelog-conventionalcommits"],
+      "allowedVersions": "<10.0.0"
+    },
+    {
+      "description": "The published installer declares the Node range it supports, not a pinned tool version",
+      "matchFileNames": ["packages/create-starter/package.json"],
+      "matchDepTypes": ["engines"],
+      "enabled": false
     }
   ]
 }

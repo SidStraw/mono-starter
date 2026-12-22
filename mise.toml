@@ -1,0 +1,5 @@
+# The same exact versions as package.json and the CI workflows; Renovate updates them together.
+# After they change, run `mise install` once.
+[tools]
+node = "24.22.3"
+pnpm = "12.21.0"
