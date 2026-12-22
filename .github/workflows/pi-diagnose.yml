@@ -28,10 +28,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@fbda4c85fc2e1e08721cd8763afea8f48d60f024 # v3.0.0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
           dest: ${{ runner.temp }}/starter-tools
-          runtime: node@24.21.0
+          runtime: node@24.22.3
           require-lockfile: true
       - name: Restore session or read failed job logs
         env:
@@ -93,7 +93,7 @@ jobs:
           cat "$RUNNER_TEMP/pi-diagnosis.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Save session for the next attempt
         if: always() && steps.diagnose.outcome != 'skipped'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pi-session-${{ inputs.run_id }}
           path: ${{ runner.temp }}/pi-session/session.jsonl

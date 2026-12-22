@@ -35,13 +35,12 @@ test('the published tarball runs through npx from an empty directory without wor
     expect(manifest.devDependencies).toBeUndefined();
     mkdirSync(source);
     mkdirSync(consumer);
+    // The fixture follows whichever pnpm runs this test, so it does not depend on one version.
+    const pnpm = run('pnpm', ['--version'], temporary).trim();
+    const engines = { node: `^${process.versions.node}`, pnpm: `^${pnpm}` };
     writeFileSync(
       join(source, 'package.json'),
-      JSON.stringify({
-        name: 'fixture',
-        packageManager: 'pnpm@12.8.2',
-        engines: { node: process.versions.node, pnpm: '12.8.2' },
-      }),
+      JSON.stringify({ name: 'fixture', packageManager: `pnpm@${pnpm}`, engines }),
     );
     writeFileSync(join(source, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n');
     run('git', ['init', '--initial-branch=main'], source);
@@ -75,7 +74,7 @@ test('the published tarball runs through npx from an empty directory without wor
       ],
       consumer,
     );
-    expect(output).toContain(`Template requires Node.js ${process.versions.node}, pnpm 12.8.2`);
+    expect(output).toContain(`Template requires Node.js ${engines.node}, pnpm ${engines.pnpm}`);
     expect(JSON.parse(readFileSync(join(consumer, 'my-project/package.json'), 'utf8')).name).toBe(
       'my-project',
     );

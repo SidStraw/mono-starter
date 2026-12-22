@@ -1,5 +1,5 @@
 <!-- BACKLOG.MD GUIDELINES START -->
-<!-- backlog.md-instructions-version: 1.53.0 -->
+<!-- backlog.md-instructions-version: 1.55.3 -->
 
 <CRITICAL_INSTRUCTION>
 
@@ -26,7 +26,8 @@ Do not edit Backlog task, draft, document, decision, or milestone markdown files
 
 ## Starter engineering rules
 
-- Use the user's active Node/pnpm environment and verify it against `package.json` before installation. Users manage tool versions; report mismatches without installing or switching tools, overriding PATH, or changing global settings. Shared dependency versions use the pnpm catalog.
+- Node/pnpm are accepted by the `engines` ranges in `package.json`. `packageManager` and the workflow `runtime: node@…` are exact CI pins that local tools need not match. Keep `pmOnFail: ignore` and `runtimeOnFail: error` so pnpm never downloads or switches tools.
+- Users manage tool versions. When the active tools are outside the ranges, run the command through the user's version manager (`MISE_EXEC_AUTO_INSTALL=false mise exec -- <command>` reads `mise.toml`) or report the mismatch. Never install or switch tools, persist PATH changes, or change global settings or version-manager trust. Shared dependency versions use the pnpm catalog.
 - Keep apps in `apps/*`, reusable modules in `packages/*`; use package names, public exports and `workspace:*`. Packages cannot import apps or form cycles.
 - Use `vp run` for orchestration. `pnpm verify` is the final local acceptance entry; final CI runs without task cache. Tests must exist and must execute.
 - Keep TypeScript strict and root `typeAware`/`typeCheck` enabled. Never replace package boundaries with TS paths or source aliases.

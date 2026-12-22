@@ -29,6 +29,20 @@ function write(path: string, content: string) {
 }
 
 const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+// The template pins one pnpm for CI and accepts a range locally; the fake pnpm 12.8.2
+// is deliberately inside the range but different from the pin.
+const nodeRange = `>=${process.versions.node.split('.')[0]}.0.0`;
+const pnpmRange = '>=12.8.2 <13.0.0';
+
+function templateManifest(engines: Record<string, string>, extra: Record<string, unknown> = {}) {
+  write(
+    'package.json',
+    JSON.stringify({ name: 'template', packageManager: 'pnpm@12.21.0', engines, ...extra }),
+  );
+  git('add', '.');
+  // A case may repeat the manifest that is already committed.
+  git('commit', '--allow-empty', '-m', 'template manifest');
+}
 
 function toolsEnvironment(tools: Record<string, string | null> = {}, installSuccess = false) {
   const bin = join(temporary, 'bin');
@@ -48,7 +62,7 @@ function toolsEnvironment(tools: Record<string, string | null> = {}, installSucc
       path,
       `#!${process.execPath}
 const fs = require('node:fs');
-if (process.env.COREPACK_ENABLE_NETWORK !== '0' || process.env.COREPACK_ENABLE_PROJECT_SPEC !== '0' || process.env.COREPACK_ENABLE_AUTO_PIN !== '0' || process.env.npm_config_manage_package_manager_versions !== 'false' || process.env.pnpm_config_pm_on_fail !== (process.argv[2] === '--version' ? 'ignore' : 'error') || process.env.pnpm_config_runtime_on_fail !== 'error') {
+if (process.env.COREPACK_ENABLE_NETWORK !== '0' || process.env.COREPACK_ENABLE_PROJECT_SPEC !== '0' || process.env.COREPACK_ENABLE_AUTO_PIN !== '0' || process.env.npm_config_manage_package_manager_versions !== 'false' || process.env.pnpm_config_pm_on_fail !== 'ignore' || process.env.pnpm_config_runtime_on_fail !== 'error') {
   fs.writeFileSync(${JSON.stringify(join(temporary, 'unexpected-download'))}, 'automatic management was enabled'); process.exit(9);
 }
 if (process.argv[2] === '--version') { console.log(${JSON.stringify(toolVersion)}); }
@@ -89,8 +103,8 @@ beforeEach(() => {
     'package.json',
     JSON.stringify({
       name: 'template',
-      packageManager: 'pnpm@12.8.2',
-      engines: { node: process.versions.node, pnpm: '12.8.2' },
+      packageManager: 'pnpm@12.21.0',
+      engines: { node: nodeRange, pnpm: pnpmRange },
     }),
   );
   write('pnpm-lock.yaml', 'lockfileVersion: 9.0\n');
@@ -139,7 +153,7 @@ test('copies fresh tracked template files, renames root, and excludes history an
     expect({ path, exists: existsSync(join(target, path)) }).toEqual({ path, exists: false });
   }
   expect(readFileSync(join(target, '.npmrc'), 'utf8')).toBe(
-    'manage-package-manager-versions=false\npackage-manager-strict-version=true\n',
+    'manage-package-manager-versions=false\n',
   );
   expect(result.stdout).toContain(git('rev-parse', 'HEAD'));
 });
@@ -212,12 +226,10 @@ test('reports missing required tools without downloading or creating project fil
   expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
-test('generation still requires matching tools but npm is optional', () => {
+test('generation accepts tools inside the template ranges and npm is optional', () => {
   const result = withTools({ npm: null }, 'files-only', '--no-install');
   expect(result.status).toBe(0);
-  expect(result.stdout).toContain(
-    `Template requires Node.js ${process.versions.node}, pnpm 12.8.2`,
-  );
+  expect(result.stdout).toContain(`Template requires Node.js ${nodeRange}, pnpm ${pnpmRange}`);
   expect(existsSync(join(temporary, 'files-only/.toolchain'))).toBe(false);
   expect(existsSync(join(temporary, 'calls.jsonl'))).toBe(false);
   expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
@@ -233,39 +245,77 @@ test('doctor checks the active environment without fetching or creating files', 
   expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
-test('rejects pnpm version mismatch before destination creation without automatic switching', () => {
+test('rejects pnpm outside the range before destination creation without automatic switching', () => {
   const result = withTools({ pnpm: '10.33.2' }, 'wrong-pnpm', '--no-install');
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('current 10.33.2, required 12.8.2');
+  expect(result.stderr).toContain(`current 10.33.2, required ${pnpmRange}`);
   expect(result.stderr).toContain('existing version manager');
   expect(existsSync(join(temporary, 'wrong-pnpm'))).toBe(false);
   expect(existsSync(join(temporary, 'unexpected-download'))).toBe(false);
 });
 
 test('rejects incompatible Node and legacy runtime download declarations', () => {
-  write(
-    'package.json',
-    JSON.stringify({ name: 'fixture', packageManager: 'pnpm@12.8.2', engines: { node: '99.0.0' } }),
-  );
-  git('add', '.');
-  git('commit', '-m', 'different node');
+  templateManifest({ node: '>=99.0.0', pnpm: pnpmRange });
   const wrong = create('wrong-node', '--no-install');
   expect(wrong.status).not.toBe(0);
-  expect(wrong.stderr).toContain('required 99.0.0');
+  expect(wrong.stderr).toContain('required >=99.0.0');
   expect(existsSync(join(temporary, 'wrong-node'))).toBe(false);
-  write(
-    'package.json',
-    JSON.stringify({
-      packageManager: 'pnpm@12.8.2',
-      engines: { node: process.versions.node },
-      devEngines: { runtime: { onFail: 'download' } },
-    }),
+  templateManifest(
+    { node: nodeRange, pnpm: pnpmRange },
+    { devEngines: { runtime: { onFail: 'download' } } },
   );
-  git('add', '.');
-  git('commit', '-m', 'legacy runtime');
   const legacy = create('legacy', '--no-install');
   expect(legacy.stderr).toContain('devEngines.runtime is not supported');
   expect(existsSync(join(temporary, 'legacy'))).toBe(false);
+});
+
+test('compares the active pnpm against each supported range form', () => {
+  const cases: [range: string, version: string, accepted: boolean][] = [
+    ['>=12.8.2 <13.0.0', '12.8.1', false],
+    ['>=12.8.2 <13.0.0', '12.99.0', true],
+    ['>=12.8.2 <13.0.0', '13.0.0', false],
+    ['^12.8.2', '12.30.1', true],
+    ['^12.8.2', '13.0.0', false],
+    ['~12.21.0', '12.21.9', true],
+    ['~12.21.0', '12.22.0', false],
+    ['12.x', '12.0.0', true],
+    ['12', '11.9.9', false],
+    ['>12.20', '12.21.0', true],
+    ['>12.21', '12.21.5', false],
+    ['<=12.21', '12.21.5', true],
+    ['10.33.2 || >= 12.8.2', '10.33.2', true],
+    ['10.33.2 || >= 12.8.2', '11.0.0', false],
+  ];
+  let committed = '';
+  for (const [range, version, accepted] of cases) {
+    if (range !== committed) templateManifest({ node: nodeRange, pnpm: range });
+    committed = range;
+    const name = `range-${cases.findIndex((entry) => entry[0] === range && entry[1] === version)}`;
+    const result = withTools({ pnpm: version }, name, '--no-install');
+    expect({ range, version, accepted: result.status === 0 }).toEqual({ range, version, accepted });
+    expect(existsSync(join(temporary, name))).toBe(accepted);
+  }
+});
+
+test('rejects range syntax it cannot evaluate and ranges that exclude the pinned pnpm', () => {
+  for (const [engines, message] of [
+    [{ node: '24.11.0 - 24.20.0', pnpm: pnpmRange }, 'unsupported syntax'],
+    [{ node: nodeRange, pnpm: '>=12.8.2-rc.1' }, 'unsupported syntax'],
+    [{ node: nodeRange, pnpm: '>=13.0.0' }, 'must accept the packageManager version'],
+  ] as const) {
+    templateManifest(engines);
+    const result = create('invalid-range', '--no-install');
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(message);
+    expect(existsSync(join(temporary, 'invalid-range'))).toBe(false);
+  }
+});
+
+test('a template without engines.pnpm accepts only the pinned packageManager version', () => {
+  templateManifest({ node: nodeRange });
+  const result = create('pinned-only', '--no-install');
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain('current 12.8.2, required 12.21.0');
 });
 
 test('distinguishes a broken executable from a missing tool without leaking stderr', () => {
@@ -341,7 +391,7 @@ test('a directory-sensitive manager changing pnpm stops before dependency instal
     encoding: 'utf8',
   });
   expect(result.status).not.toBe(0);
-  expect(result.stderr).toContain('current 10.33.2, required 12.8.2');
+  expect(result.stderr).toContain(`current 10.33.2, required ${pnpmRange}`);
   expect(result.stderr).toContain('Project files were kept');
   expect(existsSync(join(temporary, 'changed/package.json'))).toBe(true);
   expect(existsSync(join(temporary, 'calls.jsonl'))).toBe(false);

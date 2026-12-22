@@ -15,17 +15,17 @@
     "tasks:web": "backlog browser --no-open"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.0.0",
-    "@playwright/test": "1.63.0",
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@playwright/test": "1.65.1",
     "@starter/core": "workspace:*",
     "@types/node": "catalog:",
-    "backlog.md": "1.53.0",
+    "backlog.md": "1.55.3",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "24.21.0",
-    "pnpm": "12.8.2"
+    "node": "^22.19.0 || ^24.11.0 || >=26.0.0",
+    "pnpm": ">=12.8.2 <13.0.0"
   },
-  "packageManager": "pnpm@12.8.2"
+  "packageManager": "pnpm@12.21.0"
 }

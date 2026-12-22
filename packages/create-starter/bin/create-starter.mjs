@@ -18,8 +18,9 @@ const help = `Usage: create-sid-starter <directory> [options]
 
 Create a project from the latest SidStraw/mono-starter default branch.
 Requires Node.js 20+ to start, active pnpm and Git. Supports macOS and Linux.
-Activate template-required Node/pnpm versions with your existing version manager.
-This installer does not install tools, switch versions or override PATH.
+Active Node/pnpm must satisfy the template's package.json engines ranges; activate
+them with your existing version manager. This installer does not install tools,
+switch versions or override PATH.
 
   --repo <repository>  Use another Git URL or local Git repository
   --ref <branch/tag>   Select a branch or tag instead of the default branch
@@ -32,15 +33,16 @@ Existing destinations are never overwritten. No Git commit or remote write.
 `;
 
 // These settings apply only to children, and never alter the user's PATH or config.
-/** @param {boolean} [probe] */
-function childEnvironment(probe = false) {
+// The installer compares versions against the template ranges itself, so pnpm must
+// neither download the pinned packageManager version nor reject another one in range.
+function childEnvironment() {
   const overrides = {
     COREPACK_ENABLE_NETWORK: '0',
     COREPACK_ENABLE_PROJECT_SPEC: '0',
     COREPACK_ENABLE_AUTO_PIN: '0',
     npm_config_manage_package_manager_versions: 'false',
-    npm_config_package_manager_strict_version: probe ? 'false' : 'true',
-    pnpm_config_pm_on_fail: probe ? 'ignore' : 'error',
+    npm_config_package_manager_strict_version: 'false',
+    pnpm_config_pm_on_fail: 'ignore',
     pnpm_config_runtime_on_fail: 'error',
   };
   const env = { ...process.env };
@@ -68,7 +70,7 @@ function inspectTool(name, cwd) {
   if (!path) return { name, path: null, version: null, issue: 'not found on PATH' };
   const result = spawnSync(path, ['--version'], {
     cwd,
-    env: childEnvironment(true),
+    env: childEnvironment(),
     encoding: 'utf8',
     timeout: 5000,
     shell: false,
@@ -120,6 +122,99 @@ function checkEnvironment(cwd) {
   return tools;
 }
 
+/** @param {number[]} left @param {number[]} right */
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return Math.sign(difference);
+  }
+  return 0;
+}
+
+/**
+ * Bounds for one comparator of an npm-style range: an optional operator followed by a
+ * full or partial version. Hyphen ranges and prerelease tags are rejected, not guessed.
+ * @param {string} comparator
+ * @returns {[('>=' | '>' | '<' | '<='), number[]][]}
+ */
+function comparatorBounds(comparator) {
+  const match = /^(>=|<=|>|<|=|\^|~)?v?(\d+)(?:\.(\d+|[xX*]))?(?:\.(\d+|[xX*]))?$/.exec(comparator);
+  if (!match)
+    throw new Error(
+      `Template version range uses unsupported syntax: "${comparator}". Use comparators such as >=24.11.0, ^24.11.0, ~12.8.0, 24.x or an exact version, joined by spaces or ||.`,
+    );
+  const major = Number(match[2]);
+  const minor = match[3] === undefined || /[xX*]/.test(match[3]) ? null : Number(match[3]);
+  const patch =
+    minor === null || match[4] === undefined || /[xX*]/.test(match[4]) ? null : Number(match[4]);
+  const floor = [major, minor ?? 0, patch ?? 0];
+  // The first version above everything a partial version such as 24 or 24.11 covers.
+  const above = minor === null ? [major + 1, 0, 0] : patch === null ? [major, minor + 1, 0] : null;
+  switch (match[1] ?? '=') {
+    case '>=':
+      return [['>=', floor]];
+    case '>':
+      return above ? [['>=', above]] : [['>', floor]];
+    case '<':
+      return [['<', floor]];
+    case '<=':
+      return above ? [['<', above]] : [['<=', floor]];
+    case '~':
+      return [
+        ['>=', floor],
+        ['<', minor === null ? [major + 1, 0, 0] : [major, minor + 1, 0]],
+      ];
+    case '^':
+      return [
+        ['>=', floor],
+        [
+          '<',
+          major > 0 || minor === null
+            ? [major + 1, 0, 0]
+            : minor > 0 || patch === null
+              ? [major, minor + 1, 0]
+              : [major, minor, patch + 1],
+        ],
+      ];
+    default:
+      return above
+        ? [
+            ['>=', floor],
+            ['<', above],
+          ]
+        : [
+            ['>=', floor],
+            ['<=', floor],
+          ];
+  }
+}
+
+/** @param {string | null} version @param {string} range */
+function satisfies(version, range) {
+  const parsed = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '');
+  const current = parsed ? parsed.slice(1).map(Number) : null;
+  const alternatives = range
+    .replace(/(>=|<=|>|<|=|\^|~)\s+/g, '$1')
+    .split('||')
+    .map((alternative) =>
+      alternative.trim().split(/\s+/).filter(Boolean).flatMap(comparatorBounds),
+    );
+  if (alternatives.some((bounds) => bounds.length === 0))
+    throw new Error('Template version range must not be empty.');
+  return (
+    current !== null &&
+    alternatives.some((bounds) =>
+      bounds.every(([operator, bound]) => {
+        const order = compareVersions(current, bound);
+        if (operator === '>=') return order >= 0;
+        if (operator === '>') return order > 0;
+        if (operator === '<') return order < 0;
+        return order <= 0;
+      }),
+    )
+  );
+}
+
 /** @param {unknown} manifest */
 function templateVersions(manifest) {
   if (
@@ -135,15 +230,17 @@ function templateVersions(manifest) {
     !engines ||
     typeof engines !== 'object' ||
     !('node' in engines) ||
-    typeof engines.node !== 'string' ||
-    !/^\d+\.\d+\.\d+$/.test(engines.node)
+    typeof engines.node !== 'string'
   )
-    throw new Error(
-      'Template must declare an exact engines.node requirement. Update legacy templates that download a runtime automatically.',
-    );
-  const pnpm = manifest.packageManager.slice('pnpm@'.length);
-  if ('pnpm' in engines && engines.pnpm !== pnpm)
-    throw new Error('Template engines.pnpm must match packageManager.');
+    throw new Error('Template must declare an engines.node requirement.');
+  const pinned = manifest.packageManager.slice('pnpm@'.length);
+  // Without engines.pnpm, only the pinned packageManager version is known to work.
+  const pnpm = 'pnpm' in engines ? engines.pnpm : pinned;
+  if (typeof pnpm !== 'string') throw new Error('Template engines.pnpm must be a version range.');
+  // Parsing both ranges here reports unsupported syntax before anything is created.
+  satisfies(null, engines.node);
+  if (!satisfies(pinned, pnpm))
+    throw new Error('Template engines.pnpm must accept the packageManager version.');
   if (
     'devEngines' in manifest &&
     manifest.devEngines &&
@@ -160,18 +257,18 @@ function templateVersions(manifest) {
 function checkVersions(tools, required) {
   const problems = [];
   for (const name of /** @type {const} */ (['node', 'pnpm'])) {
-    if (tools[name].version !== required[name])
+    if (!satisfies(tools[name].version, required[name]))
       problems.push(
         `${name}: current ${tools[name].version}, required ${required[name]}. Path: ${tools[name].path}`,
       );
   }
-  if (process.versions.node !== required.node)
+  if (!satisfies(process.versions.node, required.node))
     problems.push(
       `Installer Node.js: current ${process.versions.node}, required ${required.node}. Relaunch the installer after activating Node.`,
     );
   if (problems.length)
     throw new Error(
-      `Version requirements not met:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nActivate compatible versions using your existing version manager, then rerun. No tools were installed or switched.`,
+      `Version requirements not met:\n${problems.map((problem) => `- ${problem}`).join('\n')}\nActivate versions inside these ranges using your existing version manager, then rerun. No tools were installed or switched.`,
     );
 }
 
@@ -333,10 +430,8 @@ function main() {
     }
     writeFileSync(join(target, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     // Do not copy arbitrary registry credentials from the source's .npmrc.
-    writeFileSync(
-      join(target, '.npmrc'),
-      'manage-package-manager-versions=false\npackage-manager-strict-version=true\n',
-    );
+    // pnpm 10 must not switch versions; engines.pnpm then reports the accepted range.
+    writeFileSync(join(target, '.npmrc'), 'manage-package-manager-versions=false\n');
     console.log(`Created ${name} from template commit ${revision}`);
   } catch (error) {
     if (created) rmSync(target, { recursive: true, force: true });
