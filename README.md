@@ -1,6 +1,6 @@
 # Vite+ monorepo starter
 
-框架中立的 TypeScript 起點。`apps/web` 透過公開 API 使用 `packages/core`；Vite+ 負責開發、檢查、測試與建置。Renovate 提出依賴更新，GitHub Actions 執行驗證，Pi 可按需協助分析 CI 失敗。
+框架中立的 TypeScript 起點。`apps/web` 透過公開 API 使用 `packages/core`；Vite+ 負責開發、檢查、測試與建置。Renovate 提出依賴更新，GitHub Actions 執行驗證並在通過後自動發布，Pi 可按需協助分析 CI 失敗。
 
 ## 開始使用
 
@@ -48,7 +48,7 @@ Node 範圍取自相依套件宣告的支援版本，CI 只驗證 workflow 鎖�
 - `apps/web`：最小網頁範例。
 - `packages/core`：共用邏輯、單元測試與公開 exports，建置後輸出 JavaScript 和型別宣告。
 - `tests`：套件使用端測試與瀏覽器測試。
-- `.github/workflows`：一般 CI、選用的 Pi 失敗診斷。
+- `.github/workflows`：一般 CI 與自動發布、選用的 Pi 失敗診斷。
 - `backlog`：使用 Backlog CLI 管理的任務。
 
 跨 package 使用套件名稱與 `workspace:*`，透過 `dist` 的公開 exports 匯入。新增 package 時，沿用嚴格 TypeScript 設定，以 Vite+ 的 `dependsOn` 宣告建置順序；避免 TS paths、來源 alias、反向匯入 app 與循環相依。
@@ -63,11 +63,34 @@ Node 範圍取自相依套件宣告的支援版本，CI 只驗證 workflow 鎖�
 - workflow 的 Action（鎖定 commit SHA）、`runtime: node@…` 與 runner 版本。
 - 每週一次的 lockfile 更新。
 
-`engines` 與 `mise.toml` 是人工維護的接受範圍，Renovate 不會改寫。Node 維持在 24.x。pnpm 13 的更新 PR 會被 `engines.pnpm` 擋下，確認相容後再放寬範圍。
+`engines` 與 `mise.toml` 是人工維護的接受範圍，Renovate 不會改寫。Node 維持在 24.x；semantic-release 26 與 conventionalcommits preset 10 需要 Node 26.13+，暫時保留在前一個主版本，與 Node 主版本一起調整。pnpm 13 的更新 PR 會被 `engines.pnpm` 擋下，確認相容後再放寬範圍。
 
 預設由維護者審查合併；若要開啟 automerge，先將 `starter/linux-x64`、`starter/macos-arm64` 設為必要檢查，並要求分支與 main 同步。
 
 共用開發依賴的版本放在 `pnpm-workspace.yaml` 的 catalog。Vite+ 的 Vite alias 與 Vitest override 依[官方安裝方式](https://github.com/voidzero-dev/vite-plus/tree/main/packages/cli#installation) 保持與其內含版本一致。vite-plus 自 1.7 起，`@voidzero-dev/vite-plus-core` 改用跟隨 Vite 的版號，Renovate 因此把 vite-plus、Vite alias 與 Vitest override 放在同一個 PR，不拆分主版本。若升版需要調整設定，使用 `pnpm exec vp migrate` 協助遷移，再執行完整驗證。安裝腳本由 pnpm 的 `allowBuilds` 管理，新增允許項目需要審查。
+
+## 自動發布
+
+main 的兩個平台驗證通過後，`release` job 以 [semantic-release](https://semantic-release.gitbook.io/semantic-release/) 依 Conventional Commits 決定版本：
+
+| Commit                              | 版本   |
+| ----------------------------------- | ------ |
+| `feat`                              | minor  |
+| `fix`、`perf`、`chore(deps)`        | patch  |
+| 含 `BREAKING CHANGE` 或 `!`         | major  |
+| 其他（`docs`、`chore`、`refactor`） | 不發布 |
+
+Renovate 的更新使用 `chore(deps)`，合併後會產生 patch 版本。使用 squash merge 時，PR 標題就是判斷依據。每次發布會建立 `vX.Y.Z` 標籤與 GitHub Release，並把 `packages/create-starter` 以同一版本發布到 npm。版本只存在於標籤與 npm，流程不推送 commit，`package.json` 的 `version` 不隨發布變動。
+
+發布預設關閉，啟用步驟：
+
+1. 維護者手動發布一次 `create-sid-starter`。npm 的 trusted publisher 只能設定在已存在的套件上。
+2. 在 npmjs.com 的套件設定加入 trusted publisher：GitHub Actions、repository `SidStraw/mono-starter`、workflow 檔名 `ci.yml`。
+3. 到 repository 的 **Settings → Secrets and variables → Actions** 新增 Variable `RELEASE_ENABLED`，值為 `true`。
+
+release job 只在 main 的 push 執行，以 `contents: write` 建立標籤與 Release，以 `id-token: write` 向 npm 換取短期憑證，不存放 npm token。PR 驗證維持唯讀。
+
+從本範本建立的專案沒有 `RELEASE_ENABLED`，不會發布。啟用前先依專案調整 [.releaserc.json](.releaserc.json) 的 npm 設定，或移除該外掛。
 
 ## Pi 協助診斷 CI
 
@@ -153,4 +176,4 @@ cd /tmp
 npx --yes --package=/tmp/create-sid-starter-0.1.0.tgz create-sid-starter my-project
 ```
 
-本機 commit 與打包不代表已發布 npm；發布需維護者明確授權。新 repository 需要自行啟用 Renovate、設定必要 CI 檢查；需要 Pi 診斷時才設定模型。更多用法見 [安裝器 README](packages/create-starter/README.md)。
+本機 commit 與打包不代表已發布 npm；首次發布需維護者明確授權並手動執行，之後的版本由[自動發布](#自動發布)處理。新 repository 需要自行啟用 Renovate、設定必要 CI 檢查；需要 Pi 診斷時才設定模型。更多用法見 [安裝器 README](packages/create-starter/README.md)。

@@ -32,8 +32,8 @@ Do not edit Backlog task, draft, document, decision, or milestone markdown files
 - Use `vp run` for orchestration. `pnpm verify` is the final local acceptance entry; final CI runs without task cache. Tests must exist and must execute.
 - Keep TypeScript strict and root `typeAware`/`typeCheck` enabled. Never replace package boundaries with TS paths or source aliases.
 - Use Backlog CLI lifecycle instructions; auto commit and remote operations stay disabled. The web UI remains on localhost.
-- Use small Conventional Commits after verified stages. A local commit does not authorize push, publishing or deployment.
-- Prefer native tool configuration over custom scripts or controllers. Renovate proposes dependency and lockfile updates and must not rewrite `engines` or `mise.toml`; GitHub Actions runs `pnpm verify`.
-- Never print/store credentials in source, logs, prompts or evidence. PR verification runs with read-only permissions and no model credentials.
+- Use small Conventional Commits after verified stages. Commit types drive releases: `feat`, `fix`, `perf` and `chore(deps)` publish a version. A local commit does not authorize push, publishing or deployment.
+- Prefer native tool configuration over custom scripts or controllers. Renovate proposes dependency and lockfile updates and must not rewrite `engines` or `mise.toml`; GitHub Actions runs `pnpm verify`. semantic-release publishes from `main` after both platform checks pass, only when `RELEASE_ENABLED` is `true`, and never commits back.
+- Never print/store credentials in source, logs, prompts or evidence. PR verification runs with read-only permissions and no model credentials; write permissions and `id-token` belong to the release job only.
 - Pi CI assistance is an optional, manually triggered diagnosis of failed logs. Disable tools and project resources in that workflow; keep its credentials confined to the diagnosis step. It does not decide CI success or write back to PRs.
 - Enable remote integrations only after their repository settings are configured. Keep Renovate automerge disabled by default; when enabling it, require both platform CI checks in GitHub branch protection.

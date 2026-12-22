@@ -2,6 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "rangeStrategy": "pin",
+  "semanticCommits": "enabled",
   "minimumReleaseAge": "3 days",
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "automerge": false,
@@ -21,6 +22,16 @@
     {
       "matchPackageNames": ["node", "@types/node"],
       "allowedVersions": ">=24.0.0 <25.0.0"
+    },
+    {
+      "description": "semantic-release 26 needs Node 26.13+; lift this together with the Node 24 limit",
+      "matchPackageNames": ["semantic-release"],
+      "allowedVersions": "<26.0.0"
+    },
+    {
+      "description": "The conventionalcommits preset 10 needs the changelog writer that ships with semantic-release 26",
+      "matchPackageNames": ["conventional-changelog-conventionalcommits"],
+      "allowedVersions": "<10.0.0"
     },
     {
       "description": "engines are accepted ranges that are widened by hand; pinning them would break local environments",
