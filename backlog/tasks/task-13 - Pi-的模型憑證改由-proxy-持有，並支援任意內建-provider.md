@@ -1,11 +1,11 @@
 ---
 id: TASK-13
 title: Pi 的模型憑證改由 proxy 持有，並支援任意內建 provider
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T02:49:00Z'
-updated_date: '2026-12-23T03:03:00Z'
+updated_date: '2026-12-23T03:06:00Z'
 labels: []
 dependencies: []
 ordinal: 13000
@@ -40,3 +40,13 @@ Pi 啟用檔案工具後讀得到自己行程的環境變數與啟動參數，�
 - PASS macOS 真實 Pi 經 proxy：Anthropic 格式（含 write 工具）與 OpenAI 相容格式（opencode-go/glm-5.3）各一次，上游皆為本機替身
 - NOT RUN GitHub hosted runner 上的執行、真實模型呼叫（沒有可用的 key）
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Pi 的模型 API key 改由憑證 proxy（`.github/pi-proxy.mjs`）持有：key 經 stdin 進入 proxy，Pi 以沒有 sudo 的系統使用者 `pi-agent` 執行，只拿到 proxy 的本機位址與占位字串；proxy 在處理 Pi 寫過的檔案之前停止。provider、模型與 key 由 `PI_PROVIDER`、`PI_MODEL`、`PI_API_KEY` 決定，README 以 Claude API 為主要範例。
+
+驗證：`pnpm verify`、actionlint、Linux 容器中以真實 Pi 執行 workflow 步驟的 21 項檢查、macOS 上 Anthropic 與 OpenAI 相容格式各一次，皆通過；PR #3 兩平台 CI 通過並合併（0b814d3）。
+
+尚未驗證：GitHub hosted runner 上的實際執行與真實模型呼叫，需等設定 `PI_API_KEY` 後由失敗的 Renovate PR 或手動診斷驗證（與 TASK-11、TASK-12 的未勾項目一起）。
+<!-- SECTION:FINAL_SUMMARY:END -->
