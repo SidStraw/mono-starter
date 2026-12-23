@@ -102,25 +102,45 @@ release job 只在 main 的 push 執行，以 `contents: write` 建立標籤與 
 
 每次自動診斷都會呼叫一次模型；同一個 PR 有新的 CI 結果時，進行中的診斷會被取代。通過驗證的更新不會觸發診斷。預設只診斷；設定 `PI_REPAIR_ENABLED` 後，Pi 會接著嘗試修正並把 commit 推送到該 PR，見[自動修正](#自動修正)。Pi 不決定 CI 結果，也不合併。
 
-使用 OpenCode Go 的 GLM-5.3 時，到 repository 的 **Settings → Secrets and variables → Actions** 設定：
+到 repository 的 **Settings → Secrets and variables → Actions** 設定。provider、模型與 key 是各自獨立的值，換服務只需要改這三項：
 
-| 類型     | 名稱                  | 值                                      |
-| -------- | --------------------- | --------------------------------------- |
-| Variable | `PI_DIAGNOSE_ENABLED` | `true`                                  |
-| Variable | `PI_PROVIDER`         | `opencode-go`                           |
-| Variable | `PI_MODEL`            | `glm-5.3`                               |
-| Secret   | `PI_API_KEY`          | OpenCode Console 中已訂閱 Go 的 API key |
-| Variable | `PI_REPAIR_ENABLED`   | `true`（選用，啟用自動修正）            |
+| 類型     | 名稱                  | 值                                                  |
+| -------- | --------------------- | --------------------------------------------------- |
+| Variable | `PI_DIAGNOSE_ENABLED` | `true`                                              |
+| Variable | `PI_PROVIDER`         | Pi 的 provider 名稱                                 |
+| Variable | `PI_MODEL`            | 該 provider 的模型 ID                               |
+| Secret   | `PI_API_KEY`          | 該 provider 的 API key                              |
+| Variable | `PI_REPAIR_ENABLED`   | `true`（選用，啟用自動修正）                        |
+| Variable | `PI_BASE_URL`         | 選用：改送到自己的 gateway，取代 Pi 內建的 API 位址 |
 
-Pi 已內建此 [provider/model](https://pi.dev/models/opencode-go/glm-5-3)，會使用 Go 的 `/zen/go/v1` endpoint，無須另外建立 provider。日誌片段會送往 OpenCode；Go 用量以 [Console 與方案限制](https://opencode.ai/docs/go/) 為準。`Use balance` 開啟後，超出 Go 用量可能改扣 Zen 餘額。
+| 服務        | `PI_PROVIDER` | `PI_MODEL`        | `PI_API_KEY`                                                     |
+| ----------- | ------------- | ----------------- | ---------------------------------------------------------------- |
+| Claude API  | `anthropic`   | `claude-opus-5-5` | 在 [Claude Console](https://platform.claude.com/) 建立的 API key |
+| OpenCode Go | `opencode-go` | `glm-5.3`         | OpenCode Console 中已訂閱 Go 的 API key                          |
 
-workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，不開啟互動介面。一次性執行與 session 保存是分開的功能。診斷時 Pi 的工具、擴充功能與專案設定都停用；它提供建議，實際測試結果以 CI 為準。模型憑證只存在於診斷 job，該 job 對 repository 僅有讀取權限；寫入由另一個不接觸模型憑證的 job 執行，留言中的 `@` 會被中和，避免模型輸出通知任何帳號。PR 說明、差異與日誌都以不可信資料處理。
+適用於 Pi 內建、以單一 API key 認證的 provider；以 OAuth 訂閱登入，或像 AWS Bedrock、Google Vertex 以其他方式簽署請求的 provider 不適用。模型 ID 以已安裝的 Pi 版本內建的目錄為準，可能比供應商最新的模型晚一些。下列指令會印出該模型的 API 位址，ID 不存在時會報錯：
+
+```sh
+pnpm exec node .github/pi-proxy.mjs upstream anthropic claude-opus-5-5
+```
+
+日誌片段、PR 說明與差異，以及修正時 Pi 讀取的檔案內容會送往所選的 provider，用量與費用依該 provider 計算。使用 OpenCode Go 時，`Use balance` 開啟後超出 Go 用量可能改扣 Zen 餘額。
+
+workflow 使用 `pi --print --session <檔案>`，每次執行完成就退出，不開啟互動介面。一次性執行與 session 保存是分開的功能。診斷時 Pi 的工具、擴充功能與專案設定都停用；它提供建議，實際測試結果以 CI 為準。
+
+### 模型憑證的保護
+
+- `PI_API_KEY` 只交給一個 proxy 行程（[pi-proxy.mjs](.github/pi-proxy.mjs)），由 stdin 傳入；Pi 執行期間，它不在任何行程的啟動參數或環境變數中。
+- Pi 以另一個系統使用者 `pi-agent` 執行，該使用者沒有 sudo。Pi 拿到的只有 proxy 的本機位址與一個占位字串，proxy 轉送時才把占位字串換成真正的 key。
+- 所以 Pi 的行程、它讀得到的檔案與它的輸出都不含 key；輸入內容即使夾帶給模型的指示，也沒有 key 可以取得。
+- 啟動 Pi 之前，workflow 會實際檢查 `pi-agent` 不能使用 sudo、也讀不到 proxy；任一項不成立就不啟動。Pi 結束後先停止 proxy，才處理 Pi 寫過的檔案。
+- 寫入 repository 與 PR 的是另一個 job，它不接觸 key，留言中的 `@` 會被中和，避免模型輸出通知任何帳號。PR 說明、差異、日誌與 repository 檔案都以不可信資料處理。
 
 ### 自動修正
 
 `PI_REPAIR_ENABLED` 為 `true` 時，Renovate PR 的自動診斷會多做修正：
 
-1. Pi 取得檔案工具（`read`、`grep`、`find`、`ls`、`edit`、`write`），在該 PR 的 checkout 中檢視原始碼並直接修改需要調整的檔案。它不能執行指令或測試。PR 的相依套件以 `--ignore-scripts` 安裝供 Pi 閱讀；更新 Node 或 pnpm 版本的 PR 無法用該 job 的工具安裝，Pi 就只讀 repository 的原始碼。
+1. Pi 取得檔案工具（`read`、`ls`、`edit`、`write`），在該 PR 的 checkout 中檢視原始碼並直接修改需要調整的檔案。這些工具都在 Pi 的行程內執行；shell、`grep` 與 `find` 會啟動其他程式，所以不提供，Pi 也就不能執行指令或測試。PR 的相依套件以 `--ignore-scripts` 安裝供 Pi 閱讀；更新 Node 或 pnpm 版本的 PR 無法用該 job 的工具安裝，Pi 就只讀 repository 的原始碼。
 2. 不接觸模型憑證的 job 把修改套用成一個 commit，推送到該 Renovate 分支，並在新 commit 啟動 Starter CI。以 workflow token 推送不會觸發 `pull_request` 事件，所以這次 CI 由 `workflow_dispatch` 啟動，檢查結果同樣掛在該 commit。
 3. 新的 CI 仍失敗時再試一次。每個 PR 最多 2 個 Pi 修正 commit，之後只留診斷。
 
@@ -134,11 +154,11 @@ Pi 的 commit 作者是 `Pi <pi@ci.invalid>`，標題為 `fix(deps): apply Pi re
 
 Renovate 看到分支上有其他作者的 commit 後，會停止自動 rebase 該 PR，Pi 的修正因此不會被覆蓋。要讓 Renovate 重新產生分支時，勾選 PR 說明中的 rebase 核取方塊，Pi 的 commit 會被捨棄。
 
-啟用前要知道的風險：有了檔案工具，模型讀得到 runner 上的檔案，包含它自己使用的模型憑證，而 release notes、日誌與相依套件的內容都可能夾帶給模型的指示。workflow 的防護是：Pi 沒有執行指令或連線的工具；憑證存在期間不執行任何 Pi 寫入的內容，Pi 的程式檔為唯讀；報告或被修改的檔案出現憑證原文時，該次結果作廢且不發布。這擋不住被拆開或編碼過的憑證，所以請為 CI 使用專用且有用量上限的 key。不設定 `PI_REPAIR_ENABLED` 時 Pi 沒有任何工具，不存在這個風險。
+啟用前要知道的事：修正時 Pi 可以讀寫 PR checkout 中的檔案，而 release notes、日誌與相依套件的內容都可能夾帶給模型的指示，所以它提出的修改不一定是你要的；這由上面的套用限制、每個 PR 的次數上限與人工審查把關。模型憑證不在 Pi 能接觸的範圍內。被誘導的 Pi 仍然可以在時間上限內透過 proxy 呼叫模型，所以建議替 CI 準備專用且有用量上限的 key。
 
 失敗與接續方式：
 
-- [原生 Pi 設定](.github/pi-settings.json) 將 HTTP 無回應逾時設為 90 秒，暫時性錯誤最多自動重試 2 次。認證錯誤、Go 額度用盡等非暫時性錯誤會失敗，需要先處理原因。
+- [原生 Pi 設定](.github/pi-settings.json) 將 HTTP 無回應逾時設為 90 秒，暫時性錯誤最多自動重試 2 次。認證錯誤、額度用盡等非暫時性錯誤會失敗，需要先處理原因。
 - 單次 Pi 行程診斷時最多執行 6 分鐘、修正時最多 10 分鐘，整個 job 最多 20 分鐘；失敗或空白結果不算成功。這些是時間與重試限制，不是費用上限。
 - session 以 `pi-session-<CI run ID>` artifact 保存 7 天，包含對話與日誌片段，不上傳 Pi 的認證檔。其可見範圍依 repository 的 Actions artifact 存取權限。自動修正每次都從 PR 的檔案重新開始，不保存也不接續 session。
 - 同一次 Pi workflow 選 **Re-run failed jobs** 時，會先下載既有 session，再接續診斷。若第一次失敗在建立 session 之前，會重新建立診斷。
